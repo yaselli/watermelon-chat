@@ -1439,11 +1439,12 @@ class ChatService(
                         if (applicationReceipt == null && reply != null && reply.role == MessageRole.ASSISTANT &&
                             (reply.id !in existingMessageIds || reply.getTools().any { it.isPending })) {
                             if (reply.getTools().any { it.toolName in screenTools }) screenOperation = true
-                            if (screenOperation && !isForeground.value) {
+                            if (!isForeground.value && (screenOperation || reply.getTools().any { it.isPending })) {
                                 val question = reply.getTools().firstOrNull { it.toolName == "ask_user" && it.isPending }
                                 val spoken = reply.parts.filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }
                                 withContext(Dispatchers.Main.immediate) {
-                                    RikkaAccessibilityService.instance?.operationOverlay?.update(
+                                    val overlay = RikkaAccessibilityService.instance?.operationOverlay
+                                    if (screenOperation || overlay?.belongsTo(conversationId.toString()) == true) overlay?.update(
                                         conversationId.toString(), true, senderName, spoken, question,
                                         answer = { callId, payload ->
                                             if (session.state.value.currentMessages.lastOrNull()?.getTools().orEmpty()

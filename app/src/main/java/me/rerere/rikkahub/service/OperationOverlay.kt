@@ -14,6 +14,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import me.rerere.ai.ui.UIMessagePart
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
+import me.rerere.ai.core.MessageRole
+import org.koin.core.context.GlobalContext
 
 /** One accessibility window, owned and removed by the bound service. */
 internal class OperationOverlay(private val service: RikkaAccessibilityService) {
@@ -35,6 +40,11 @@ internal class OperationOverlay(private val service: RikkaAccessibilityService) 
     private val paused = MutableStateFlow(false)
     suspend fun awaitResume() { paused.first { !it } }
 
+    private val chat by lazy { GlobalContext.get().get<ChatService>() }
+    private var chatView: Job? = null
+    private var chatting = false
+    private var draft = ""
+    private var composer: EditText? = null
     private var owner = ""
     private var shown = ""
     private var question: UIMessagePart.Tool? = null
@@ -42,8 +52,10 @@ internal class OperationOverlay(private val service: RikkaAccessibilityService) 
     private val dismiss = Runnable { clear() }
     private fun dp(n: Int) = (n * service.resources.displayMetrics.density).roundToInt()
 
+    fun belongsTo(id: String) = owner == id
+
     fun finish(id: String) {
-        if (owner == id && question == null) {
+        if (owner == id && question == null && !chatting) {
             handler.removeCallbacks(dismiss)
             handler.postDelayed(dismiss, 4500)
         }
@@ -52,6 +64,10 @@ internal class OperationOverlay(private val service: RikkaAccessibilityService) 
     fun clear() {
         handler.removeCallbacks(dismiss)
         if (panel.isAttachedToWindow) wm.removeViewImmediate(panel)
+        chatView?.cancel()
+        composer = null
+        draft = ""
+        chatting = false
         paused.value = false
         owner = ""
         shown = ""
@@ -65,6 +81,11 @@ internal class OperationOverlay(private val service: RikkaAccessibilityService) 
             owner = id
         }
         handler.removeCallbacks(dismiss)
+        if (chatting && ask == null) return
+        if (ask != null && chatting) {
+            draft = composer?.text?.toString().orEmpty()
+            chatting = false
+        }
         val key = listOf(name, text, ask?.toolCallId).toString()
         if (shown == key) return
         shown = key
@@ -77,14 +98,24 @@ internal class OperationOverlay(private val service: RikkaAccessibilityService) 
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         fun render() {
+            chatView?.cancel()
+            composer = null
             panel.removeAllViews()
-            params.width = if (expanded) minOf(dp(265), service.resources.displayMetrics.widthPixels - dp(30)) else -2
+            params.width = if (expanded) minOf(dp(if (chatting) 340 else 265), service.resources.displayMetrics.widthPixels - dp(30)) else -2
             params.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                (if (expanded && ask != null) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                (if (expanded && (ask != null || chatting)) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             val handle = label(if (expanded) "🍉  $name" else "🍉")
             panel.addView(handle)
             handle.contentDescription = "西瓜瓣操作小窗，点按展开或收起，上下拖动调整位置"
-            handle.setOnClickListener { expanded = !expanded; render() }
+            handle.setOnClickListener {
+                handler.removeCallbacks(dismiss)
+                draft = composer?.text?.toString() ?: draft
+                if (ask != null) expanded = !expanded else {
+                    chatting = !chatting
+                    expanded = chatting
+                }
+                render()
+            }
             var down = 0f
             var origin = 0
             var dragged = false
@@ -108,9 +139,72 @@ internal class OperationOverlay(private val service: RikkaAccessibilityService) 
                 val body = LinearLayout(service).apply { orientation = LinearLayout.VERTICAL }
                 val scroll = ScrollView(service)
                 scroll.addView(body)
-                panel.addView(scroll, -1, if (ask != null) dp(230) else -2)
+                panel.addView(scroll, -1, if (chatting || ask != null) dp(230) else -2)
                 if (ask == null) {
-                    body.addView(label(text.ifBlank { "正在操作" }).apply { maxLines = 5 })
+                    if (chatting) {
+                        val conversationId = Uuid.parse(id)
+                        val history = label("")
+                        body.addView(history)
+                        val input = EditText(service).apply {
+                            hint = "发消息给$name"
+                            setMaxLines(3)
+                            setTextColor(0xff45372f.toInt())
+                            setText(draft)
+                            setSelection(length())
+                        }
+                        composer = input
+                        panel.addView(input)
+                        panel.addView(Button(service).apply {
+                            this.text = "发送"
+                            setOnClickListener {
+                                val message = input.text.toString().trim()
+                                if (message.isEmpty()) return@setOnClickListener
+                                isEnabled = false
+                                CoroutineScope(Dispatchers.Main.immediate).launch {
+                                    try {
+                                        chat.stopGeneration(conversationId)
+                                        if (chat.sendMessage(conversationId, listOf(UIMessagePart.Text(message))) != null) {
+                                            draft = ""
+                                            input.text.clear()
+                                        } else Toast.makeText(service, "消息未发送", Toast.LENGTH_SHORT).show()
+                                    } finally { isEnabled = true }
+                                }
+                            }
+                        })
+                        chatView = CoroutineScope(Dispatchers.Main.immediate).launch {
+                            chat.getConversationFlow(conversationId).collectLatest { chatState ->
+                                val lines = chatState.currentMessages.takeLast(8).mapNotNull { msg ->
+                                    val who = when (msg.role) {
+                                        MessageRole.USER -> "我"
+                                        MessageRole.ASSISTANT -> name
+                                        else -> return@mapNotNull null
+                                    }
+                                    val words = msg.parts.filterIsInstance<UIMessagePart.Text>()
+                                        .joinToString("\n") { it.text }.trim()
+                                    if (words.isBlank()) null else "$who　$words"
+                                }.joinToString("\n\n")
+                                if (history.text.toString() != lines) {
+                                    history.text = lines
+                                    scroll.post { scroll.scrollTo(0, history.height) }
+                                }
+                            }
+                        }
+                        body.addView(Button(service).apply {
+                            this.text = "打开完整聊天"
+                            setOnClickListener {
+                                val dm = service.resources.displayMetrics
+                                val bounds = android.graphics.Rect(dm.widthPixels / 6, dm.heightPixels / 8,
+                                    dm.widthPixels * 11 / 12, dm.heightPixels * 3 / 4)
+                                val intent = android.content.Intent(service, me.rerere.rikkahub.RouteActivity::class.java)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                    .putExtra("conversationId", id)
+                                val options = android.app.ActivityOptions.makeBasic().setLaunchBounds(bounds)
+                                service.startActivity(intent, options.toBundle())
+                                clear()
+                            }
+                        })
+                        panel.addView(Button(service).apply { this.text = "关闭小窗"; setOnClickListener { clear() } })
+                    } else body.addView(label(text.ifBlank { "正在操作" }).apply { maxLines = 5 })
                     body.addView(Button(service).apply {
                         this.text = if (paused.value) "继续操作" else "暂停操作"
                         setOnClickListener { paused.value = !paused.value; render() }
