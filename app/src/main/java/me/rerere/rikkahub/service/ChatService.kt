@@ -1441,19 +1441,11 @@ class ChatService(
                             if (reply.getTools().any { it.toolName in screenTools }) screenOperation = true
                             if (!isForeground.value && (screenOperation || reply.getTools().any { it.isPending })) {
                                 val question = reply.getTools().firstOrNull { it.toolName == "ask_user" && it.isPending }
-                                val spoken = reply.parts.filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }
                                 withContext(Dispatchers.Main.immediate) {
                                     val overlay = RikkaAccessibilityService.instance?.operationOverlay
-                                    if (screenOperation || overlay?.belongsTo(conversationId.toString()) == true) overlay?.update(
-                                        conversationId.toString(), true, senderName, spoken, question,
-                                        answer = { callId, payload ->
-                                            if (session.state.value.currentMessages.lastOrNull()?.getTools().orEmpty()
-                                                    .any { it.toolCallId == callId && it.isPending }) {
-                                                handleToolApproval(conversationId, callId, true, answer = payload)
-                                            }
-                                        },
-                                        stop = { appScope.launch { stopGeneration(conversationId) } },
-                                    )
+                                    if (screenOperation || overlay?.belongsTo(conversationId.toString()) == true) {
+                                        overlay?.show(conversationId.toString(), question?.toolCallId)
+                                    }
                                 }
                             }
                         }

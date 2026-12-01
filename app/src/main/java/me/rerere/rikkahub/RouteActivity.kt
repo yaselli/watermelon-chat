@@ -189,7 +189,7 @@ import kotlin.uuid.Uuid
 
 private const val TAG = "RouteActivity"
 
-class RouteActivity : ComponentActivity() {
+open class RouteActivity : ComponentActivity() {
     private val highlighter by inject<Highlighter>()
     private val okHttpClient by inject<OkHttpClient>()
     private val settingsStore by inject<SettingsStore>()
@@ -212,7 +212,7 @@ class RouteActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        if (this !is FloatingChatActivity) enableEdgeToEdge()
         disableNavigationBarContrast()
         super.onCreate(savedInstanceState)
 
@@ -250,7 +250,14 @@ class RouteActivity : ComponentActivity() {
                         }
                         .build()
                 }
-                AppRoutes()
+                if (this@RouteActivity is FloatingChatActivity) {
+                    androidx.compose.foundation.layout.Column {
+                        androidx.compose.material3.TextButton(onClick = { finish() }) {
+                            Text("收起聊天")
+                        }
+                        AppRoutes()
+                    }
+                } else AppRoutes()
             }
         }
     }
@@ -363,7 +370,7 @@ class RouteActivity : ComponentActivity() {
         val migrationState by DatabaseMigrationTracker.state.collectAsStateWithLifecycle()
 
         val startScreen = Screen.Chat(
-            id = if (readBooleanPreference("create_new_conversation_on_start", true)) {
+            id = (if (this@RouteActivity is FloatingChatActivity) intent.getStringExtra("conversationId") else null) ?: if (readBooleanPreference("create_new_conversation_on_start", true)) {
                 Uuid.random().toString()
             } else {
                 readStringPreference(
