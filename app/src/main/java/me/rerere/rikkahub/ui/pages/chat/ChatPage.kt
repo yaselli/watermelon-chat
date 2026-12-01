@@ -370,11 +370,13 @@ private fun ChatPageContent(
     var previewMode by rememberSaveable { mutableStateOf(false) }
     var showConversationSettings by rememberSaveable(conversation.id) { mutableStateOf(false) }
     var pendingSentMessageId by remember(conversation.id) { mutableStateOf<Uuid?>(null) }
-    fun sendMessage(parts: List<UIMessagePart>, answer: Boolean = true) {
-        vm.handleMessageSend(parts, answer)?.let { messageId ->
-            pendingSentMessageId = messageId
-            previewMode = false
-        }
+    var pendingQuote by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
+    fun sendMessage(parts: List<UIMessagePart>, answer: Boolean = true): Boolean {
+        val messageId = vm.handleMessageSend(parts, answer, pendingQuote) ?: return false
+        pendingQuote = null
+        pendingSentMessageId = messageId
+        previewMode = false
+        return true
     }
     var showSharedMusic by rememberSaveable(conversation.id) { mutableStateOf(false) }
     var sharedMusicTab by rememberSaveable(conversation.id) { mutableIntStateOf(0) }
@@ -475,6 +477,13 @@ private fun ChatPageContent(
                         onFinishEdit = vm::finishEditQueuedMessage,
                         onResume = vm::resumeMessageQueue,
                     )
+                    pendingQuote?.let { quote ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(quote, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { pendingQuote = null }) { Text("取消引用") }
+                        }
+                    }
                     ChatInput(
                         state = inputState,
                         loading = loadingJob != null,
@@ -514,8 +523,8 @@ private fun ChatPageContent(
                                     parts = inputState.getContents(),
                                     messageId = inputState.editingMessage!!,
                                 )
-                            } else {
-                                sendMessage(inputState.getContents())
+                            } else if (!sendMessage(inputState.getContents())) {
+                                return@ChatInput
                             }
                             inputState.clearInput()
                         },
@@ -549,8 +558,8 @@ private fun ChatPageContent(
                                     parts = inputState.getContents(),
                                     messageId = inputState.editingMessage!!,
                                 )
-                            } else {
-                                sendMessage(inputState.getContents(), answer = false)
+                            } else if (!sendMessage(inputState.getContents(), answer = false)) {
+                                return@ChatInput
                             }
                             inputState.clearInput()
                         },
@@ -609,7 +618,9 @@ private fun ChatPageContent(
                     onRegenerate = {
                         vm.regenerateAtMessage(it)
                     },
+                    onQuote = if (inputState.isEditing()) null else { text -> pendingQuote = text },
                     onEdit = {
+                        pendingQuote = null
                         inputState.editingMessage = it.id
                         inputState.setContents(
                             it.parts.filterNot { part -> part.isExtraInfoInjectionPart() }

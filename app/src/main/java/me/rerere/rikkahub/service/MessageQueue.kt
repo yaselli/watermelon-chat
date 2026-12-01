@@ -21,6 +21,7 @@ data class QueuedMessage(
     val isEditing: Boolean = false,
     // Optional in-memory observer; null result means the queued message was withdrawn.
     val reply: CompletableDeferred<String?>? = null,
+    val quote: String? = null,
 )
 
 data class MessageQueueState(
@@ -79,12 +80,13 @@ class MessageQueue {
         answer: Boolean = true,
         reply: CompletableDeferred<String?>? = null,
         interaction: UIMessageAnnotation.AvatarInteraction? = null,
+        quote: String? = null,
     ): QueuedMessage? {
         if (parts.isEmptyInputMessage()) {
             reply?.complete(null)
             return null
         }
-        val message = QueuedMessage(parts = parts.toList(), answer = answer, reply = reply, interaction = interaction)
+        val message = QueuedMessage(parts = parts.toList(), answer = answer, reply = reply, interaction = interaction, quote = quote)
         mutableState.value = state.value.copy(messages = state.value.messages + message)
         return message
     }

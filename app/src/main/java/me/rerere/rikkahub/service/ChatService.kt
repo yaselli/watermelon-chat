@@ -6,6 +6,7 @@
 
 package me.rerere.rikkahub.service
 
+import me.rerere.rikkahub.data.model.quoteMetadata
 import me.rerere.rikkahub.data.ai.UsageRecorder
 import me.rerere.rikkahub.data.ai.UsageSource
 import me.rerere.rikkahub.data.ai.UsageTag
@@ -624,11 +625,12 @@ class ChatService(
     fun sendMessage(
         conversationId: Uuid, content: List<UIMessagePart>, answer: Boolean = true,
         interaction: UIMessageAnnotation.AvatarInteraction? = null,
+        quote: String? = null,
     ): Uuid? {
         if (isChatBlocked(conversationId) || content.isEmptyInputMessage()) return null
         val queue = getOrCreateSession(conversationId).messageQueue
         if (queue.state.value.messages.isEmpty()) queue.resume()
-        val queued = queue.enqueue(content, answer, interaction = interaction) ?: return null
+        val queued = queue.enqueue(content, answer, interaction = interaction, quote = quote) ?: return null
         dispatchNextQueuedMessage(conversationId)
         return queued.id
     }
@@ -701,6 +703,7 @@ class ChatService(
                             role = MessageRole.USER,
                             parts = processedContent,
                             annotations = listOfNotNull(interaction),
+                            localMetadata = queued.quote?.let(::quoteMetadata),
                         ).toMessageNode(),
                     )
                     saveConversation(conversationId, newConversation)

@@ -6,6 +6,7 @@
 
 package me.rerere.rikkahub.ui.components.message
 
+import me.rerere.rikkahub.data.model.quotePreview
 import me.rerere.rikkahub.data.music.musicCard
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import android.content.Intent
@@ -159,6 +160,7 @@ fun ChatMessage(
     reactions: List<MessageReaction> = emptyList(),
     onReact: ((String, String) -> Unit)? = null,
     onAvatarInteraction: ((UIMessage) -> Unit)? = null,
+    onQuote: ((String) -> Unit)? = null,
     avatarPulse: String? = null,
     conversationId: String = "",
 ) {
@@ -194,6 +196,7 @@ fun ChatMessage(
             }
         }
     )
+    var selectedBubble by remember(message.id) { mutableStateOf<String?>(null) }
     var showActionsSheet by remember { mutableStateOf(false) }
     var showProcessSheet by remember(message.id) { mutableStateOf(false) }
     var showReactionPicker by remember(message.id) { mutableStateOf(false) }
@@ -245,6 +248,10 @@ fun ChatMessage(
                     Text("正在回复…", Modifier.padding(8.dp), color = colorScheme.onSurfaceVariant)
                 }
             }
+            message.quotePreview()?.let { quote ->
+                Text(quote, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant,
+                    maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
             MessagePartsBlock(
                 assistant = assistant,
                 conversationId = conversationId,
@@ -261,7 +268,8 @@ fun ChatMessage(
                 bubbleAvatar = {
                     ChatBubbleAvatar(message.role == MessageRole.USER, model, assistant, avatarGesture)
                 },
-                onBubbleLongClick = { showActionsSheet = true },
+                onBubbleLongClick = { selectedBubble = null; showActionsSheet = true },
+                onTextLongClick = { selectedBubble = it; showActionsSheet = true },
             )
 
             message.translation?.let { translation ->
@@ -313,7 +321,14 @@ fun ChatMessage(
         }
     }
     if (showActionsSheet) {
+        val source = selectedBubble ?: message.parts.filterIsInstance<UIMessagePart.Text>()
+            .filterNot { it.isExtraInfoInjectionPart() }.joinToString("\n") { it.text }
         ChatMessageActionsSheet(
+            onQuote = if (onQuote == null || source.isBlank()) null else ({
+                val author = if (message.role == MessageRole.USER) settings.userNickname.ifBlank { "我" }
+                    else assistant?.name.orEmpty().ifBlank { "助手" }
+                onQuote("$author：${source.take(2000)}")
+            }),
             message = message,
             onEdit = onEdit,
             onDelete = onDelete,
@@ -361,6 +376,7 @@ fun ChatMessage(
                 }
             },
             onDismissRequest = {
+                selectedBubble = null
                 showActionsSheet = false
             }
         )
@@ -429,6 +445,7 @@ private fun MessagePartsBlock(
     reactions: List<MessageReaction> = emptyList(),
     onReact: ((String, String) -> Unit)? = null,
     bubbleAvatar: @Composable () -> Unit = {},
+    onTextLongClick: ((String) -> Unit)? = null,
     onBubbleLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -544,7 +561,7 @@ private fun MessagePartsBlock(
                                 onUserMessageClick = onUserMessageClick,
                                 onClickCitation = handleClickCitation,
                                 avatar = bubbleAvatar,
-                                onLongClick = onBubbleLongClick,
+                                onLongClick = onTextLongClick,
                                 streaming = loading && role == MessageRole.ASSISTANT,
                             )
                         }
