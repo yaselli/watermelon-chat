@@ -418,31 +418,24 @@ class ChatService(
     // ---- 初始化对话 ----
 
     suspend fun initializeConversation(conversationId: Uuid) {
-        getOrCreateSession(conversationId) // 确保 session 存在
-        // 总是从数据库重新加载最新数据，确保能显示主动消息等新内容
-        val storedConversation = conversationRepo.getConversationById(conversationId)
-        // Returning to an active blocked chat must not replace its in-flight reply with an older DB snapshot.
-        val blockedGenerationRunning = blockedChatState(conversationId).value.running
-        val conversation = if (blockedGenerationRunning) getConversationFlow(conversationId).value else storedConversation
-        if (conversation != null) {
-            getOrCreateSession(conversationId).hasPersistedConversation = true
-            if (!blockedGenerationRunning) updateConversation(conversationId, conversation)
-            // 只有当前选中助手与该对话的助手不一致时才写 DataStore，
-            // 避免每次打开/切换对话都无条件写入 SELECT_ASSISTANT 触发 settingsFlow 全量重组
-            val currentSettings = settingsStore.settingsFlow.value
-            if (currentSettings.assistantId != conversation.assistantId) {
-                settingsStore.updateAssistant(conversation.assistantId)
+        val session = getOrCreateSession(conversationId)
+        val conversation = session.saveMutex.withLock {
+            // A second surface may attach after a tool call and before the final database write.
+            if (session.hasPersistedConversation &&
+                (session.getJob() != null || blockedChatState(conversationId).value.running)
+            ) return@withLock session.state.value
+
+            val stored = conversationRepo.getConversationById(conversationId)
+            if (stored != null) session.hasPersistedConversation = true
+            val loaded = stored ?: settingsStore.settingsFlowRaw.first().getCurrentAssistant().let { assistant ->
+                Conversation.ofId(id = conversationId, assistantId = assistant.id, newConversation = true)
+                    .updateCurrentMessages(assistant.presetMessages)
             }
-        } else {
-            // 新建对话, 并添加预设消息
-            val currentSettings = settingsStore.settingsFlowRaw.first()
-            val assistant = currentSettings.getCurrentAssistant()
-            val newConversation = Conversation.ofId(
-                id = conversationId,
-                assistantId = assistant.id,
-                newConversation = true
-            ).updateCurrentMessages(assistant.presetMessages)
-            updateConversation(conversationId, newConversation)
+            updateConversation(conversationId, loaded)
+            loaded
+        }
+        if (settingsStore.settingsFlow.value.assistantId != conversation.assistantId) {
+            settingsStore.updateAssistant(conversation.assistantId)
         }
     }
 
@@ -1328,6 +1321,7 @@ class ChatService(
             val screenTools = setOf("app_switch", "read_window_tree", "find_node", "click_node", "set_text",
                 "tap", "long_press", "scroll", "swipe", "global_action", "take_screenshot")
             // start generating
+            val savedScreenCalls = mutableSetOf<String>()
             generationHandler.generateText(
                 usageSource = if (applicationReceipt == null) UsageSource.CHAT else UsageSource.PROACTIVE,
                 settings = settings,
@@ -1383,7 +1377,7 @@ class ChatService(
                     )
                 },
                 conversationId = conversationId.toString(),
-            ).onCompletion {
+            ).onCompletion { cause ->
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main.immediate) {
                     RikkaAccessibilityService.instance?.operationOverlay?.finish(conversationId.toString())
                 }
@@ -1391,13 +1385,23 @@ class ChatService(
                 notifications.cancelLiveUpdateNotification(conversationId)
 
                 // 可能被取消了，或者意外结束，兜底更新
-                val updatedConversation = getConversationFlow(conversationId).value.copy(
-                    messageNodes = getConversationFlow(conversationId).value.messageNodes.map { node ->
-                        node.copy(messages = node.messages.map { it.finishReasoning() })
-                    },
-                    updateAt = Instant.now()
-                )
-                updateConversation(conversationId, updatedConversation)
+                val updatedConversation = withContext(NonCancellable) {
+                    session.saveMutex.withLock {
+                        val current = session.state.value
+                        val finished = current.copy(
+                            messageNodes = current.messageNodes.map { node ->
+                                node.copy(messages = node.messages.map { it.finishReasoning() })
+                            },
+                            updateAt = Instant.now(),
+                        )
+                        if (cause != null && screenOperation && session.hasPersistedConversation) {
+                            saveConversation(conversationId, finished)
+                        } else {
+                            updateConversation(conversationId, finished)
+                        }
+                        finished
+                    }
+                }
 
                 // Show notification if app is not in foreground
                 val notifyCompletion = applicationReceipt == null || isCompletedBlockedReply(
@@ -1434,7 +1438,15 @@ class ChatService(
                             } else {
                                 applyBlockedChatChunk(current, chunk.messages, applicationReceipt.id)
                             }
-                            updateConversation(conversationId, updated)
+                            val completedCalls = chunk.messages.lastOrNull()?.takeIf { it.id !in existingMessageIds }
+                                ?.getTools().orEmpty().filter { it.toolName in screenTools && it.isExecuted }
+                                .map { it.toolCallId }
+                            if (completedCalls.any { it !in savedScreenCalls }) {
+                                saveConversation(conversationId, updated)
+                                savedScreenCalls.addAll(completedCalls)
+                            } else {
+                                updateConversation(conversationId, updated)
+                            }
                             updated
                         }
 

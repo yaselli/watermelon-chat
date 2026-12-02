@@ -44,6 +44,13 @@ class ChatInteractionsTest {
             reactionSegments(message, Assistant(splitUserBubbleByLine = false)))
     }
     @Test
+    fun `reaction from a visually split bubble keeps only the pressed sentence`() {
+        val message = UIMessage.assistant("第一句\n第二句")
+        val assistant = Assistant(splitBubbleByLine = false)
+        assertEquals("第一句", resolveReactionQuote(message, assistant, "第一句"))
+    }
+
+    @Test
     fun `reaction resolves a quoted sentence without exposing or guessing message IDs`() {
         val assistant = Assistant(splitUserBubbleByLine = true)
         val user = UIMessage.user("喜欢牛奶\n不喜欢咖啡")

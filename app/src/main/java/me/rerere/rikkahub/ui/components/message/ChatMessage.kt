@@ -199,6 +199,7 @@ fun ChatMessage(
     var selectedBubble by remember(message.id) { mutableStateOf<String?>(null) }
     var showActionsSheet by remember { mutableStateOf(false) }
     var showProcessSheet by remember(message.id) { mutableStateOf(false) }
+    var reactionBubble by remember(message.id) { mutableStateOf<String?>(null) }
     var showReactionPicker by remember(message.id) { mutableStateOf(false) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
     val navController = LocalNavController.current
@@ -340,7 +341,10 @@ fun ChatMessage(
             },
             isFavorite = isFavorite,
             onToggleFavorite = onToggleFavorite,
-            onReact = onReact?.let { { showReactionPicker = true } },
+            onReact = onReact?.let {
+                val target = selectedBubble
+                { reactionBubble = target; showReactionPicker = true }
+            },
             onMessageActions = {
                 if (everyday) {
                     Column {
@@ -384,7 +388,7 @@ fun ChatMessage(
 
     if (showReactionPicker && onReact != null) {
         MessageReactionPicker(
-            reactionSegments(message, (assistant ?: Assistant()).let {
+            reactionBubble?.let { listOf(it) } ?: reactionSegments(message, (assistant ?: Assistant()).let {
                 if (everyday) it.copy(splitBubbleByLine = true, splitUserBubbleByLine = true) else it
             }),
             onDismiss = { showReactionPicker = false },
