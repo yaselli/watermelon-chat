@@ -249,10 +249,6 @@ fun ChatMessage(
                     Text("正在回复…", Modifier.padding(8.dp), color = colorScheme.onSurfaceVariant)
                 }
             }
-            message.quotePreview()?.let { quote ->
-                Text(quote, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant,
-                    maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
             MessagePartsBlock(
                 assistant = assistant,
                 conversationId = conversationId,
@@ -272,6 +268,23 @@ fun ChatMessage(
                 onBubbleLongClick = { selectedBubble = null; showActionsSheet = true },
                 onTextLongClick = { selectedBubble = it; showActionsSheet = true },
             )
+
+            message.quotePreview()?.let { quote ->
+                Surface(
+                    modifier = Modifier.padding(end = if (everyday) 40.dp else 0.dp).widthIn(max = 300.dp),
+                    shape = RoundedCornerShape(5.dp),
+                    color = Color.White.copy(alpha = 0.94f),
+                    contentColor = Color(0xFF595959),
+                ) {
+                    Text(
+                        text = quote,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
 
             message.translation?.let { translation ->
                 CollapsibleTranslationText(
