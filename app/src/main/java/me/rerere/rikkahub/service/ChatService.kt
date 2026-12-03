@@ -6,6 +6,7 @@
 
 package me.rerere.rikkahub.service
 
+import me.rerere.rikkahub.data.model.quoteMetadata
 import me.rerere.rikkahub.data.ai.UsageRecorder
 import me.rerere.rikkahub.data.ai.UsageSource
 import me.rerere.rikkahub.data.ai.UsageTag
@@ -417,31 +418,24 @@ class ChatService(
     // ---- 初始化对话 ----
 
     suspend fun initializeConversation(conversationId: Uuid) {
-        getOrCreateSession(conversationId) // 确保 session 存在
-        // 总是从数据库重新加载最新数据，确保能显示主动消息等新内容
-        val storedConversation = conversationRepo.getConversationById(conversationId)
-        // Returning to an active blocked chat must not replace its in-flight reply with an older DB snapshot.
-        val blockedGenerationRunning = blockedChatState(conversationId).value.running
-        val conversation = if (blockedGenerationRunning) getConversationFlow(conversationId).value else storedConversation
-        if (conversation != null) {
-            getOrCreateSession(conversationId).hasPersistedConversation = true
-            if (!blockedGenerationRunning) updateConversation(conversationId, conversation)
-            // 只有当前选中助手与该对话的助手不一致时才写 DataStore，
-            // 避免每次打开/切换对话都无条件写入 SELECT_ASSISTANT 触发 settingsFlow 全量重组
-            val currentSettings = settingsStore.settingsFlow.value
-            if (currentSettings.assistantId != conversation.assistantId) {
-                settingsStore.updateAssistant(conversation.assistantId)
+        val session = getOrCreateSession(conversationId)
+        val conversation = session.saveMutex.withLock {
+            // A second surface may attach after a tool call and before the final database write.
+            if (session.hasPersistedConversation &&
+                (session.getJob() != null || blockedChatState(conversationId).value.running)
+            ) return@withLock session.state.value
+
+            val stored = conversationRepo.getConversationById(conversationId)
+            if (stored != null) session.hasPersistedConversation = true
+            val loaded = stored ?: settingsStore.settingsFlowRaw.first().getCurrentAssistant().let { assistant ->
+                Conversation.ofId(id = conversationId, assistantId = assistant.id, newConversation = true)
+                    .updateCurrentMessages(assistant.presetMessages)
             }
-        } else {
-            // 新建对话, 并添加预设消息
-            val currentSettings = settingsStore.settingsFlowRaw.first()
-            val assistant = currentSettings.getCurrentAssistant()
-            val newConversation = Conversation.ofId(
-                id = conversationId,
-                assistantId = assistant.id,
-                newConversation = true
-            ).updateCurrentMessages(assistant.presetMessages)
-            updateConversation(conversationId, newConversation)
+            updateConversation(conversationId, loaded)
+            loaded
+        }
+        if (settingsStore.settingsFlow.value.assistantId != conversation.assistantId) {
+            settingsStore.updateAssistant(conversation.assistantId)
         }
     }
 
@@ -624,11 +618,12 @@ class ChatService(
     fun sendMessage(
         conversationId: Uuid, content: List<UIMessagePart>, answer: Boolean = true,
         interaction: UIMessageAnnotation.AvatarInteraction? = null,
+        quote: String? = null,
     ): Uuid? {
         if (isChatBlocked(conversationId) || content.isEmptyInputMessage()) return null
         val queue = getOrCreateSession(conversationId).messageQueue
         if (queue.state.value.messages.isEmpty()) queue.resume()
-        val queued = queue.enqueue(content, answer, interaction = interaction) ?: return null
+        val queued = queue.enqueue(content, answer, interaction = interaction, quote = quote) ?: return null
         dispatchNextQueuedMessage(conversationId)
         return queued.id
     }
@@ -701,6 +696,7 @@ class ChatService(
                             role = MessageRole.USER,
                             parts = processedContent,
                             annotations = listOfNotNull(interaction),
+                            localMetadata = queued.quote?.let(::quoteMetadata),
                         ).toMessageNode(),
                     )
                     saveConversation(conversationId, newConversation)
@@ -1321,7 +1317,11 @@ class ChatService(
             val seenGenerationMessageIds = existingMessageIds.toMutableSet()
             var regenerationReplyId: Uuid? = null
 
+            var screenOperation = false
+            val screenTools = setOf("app_switch", "read_window_tree", "find_node", "click_node", "set_text",
+                "tap", "long_press", "scroll", "swipe", "global_action", "take_screenshot")
             // start generating
+            val savedScreenCalls = mutableSetOf<String>()
             generationHandler.generateText(
                 usageSource = if (applicationReceipt == null) UsageSource.CHAT else UsageSource.PROACTIVE,
                 settings = settings,
@@ -1377,18 +1377,31 @@ class ChatService(
                     )
                 },
                 conversationId = conversationId.toString(),
-            ).onCompletion {
+            ).onCompletion { cause ->
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main.immediate) {
+                    RikkaAccessibilityService.instance?.operationOverlay?.finish(conversationId.toString())
+                }
                 // 取消 Live Update 通知
                 notifications.cancelLiveUpdateNotification(conversationId)
 
                 // 可能被取消了，或者意外结束，兜底更新
-                val updatedConversation = getConversationFlow(conversationId).value.copy(
-                    messageNodes = getConversationFlow(conversationId).value.messageNodes.map { node ->
-                        node.copy(messages = node.messages.map { it.finishReasoning() })
-                    },
-                    updateAt = Instant.now()
-                )
-                updateConversation(conversationId, updatedConversation)
+                val updatedConversation = withContext(NonCancellable) {
+                    session.saveMutex.withLock {
+                        val current = session.state.value
+                        val finished = current.copy(
+                            messageNodes = current.messageNodes.map { node ->
+                                node.copy(messages = node.messages.map { it.finishReasoning() })
+                            },
+                            updateAt = Instant.now(),
+                        )
+                        if (cause != null && screenOperation && session.hasPersistedConversation) {
+                            saveConversation(conversationId, finished)
+                        } else {
+                            updateConversation(conversationId, finished)
+                        }
+                        finished
+                    }
+                }
 
                 // Show notification if app is not in foreground
                 val notifyCompletion = applicationReceipt == null || isCompletedBlockedReply(
@@ -1425,10 +1438,32 @@ class ChatService(
                             } else {
                                 applyBlockedChatChunk(current, chunk.messages, applicationReceipt.id)
                             }
-                            updateConversation(conversationId, updated)
+                            val completedCalls = chunk.messages.lastOrNull()?.takeIf { it.id !in existingMessageIds }
+                                ?.getTools().orEmpty().filter { it.toolName in screenTools && it.isExecuted }
+                                .map { it.toolCallId }
+                            if (completedCalls.any { it !in savedScreenCalls }) {
+                                saveConversation(conversationId, updated)
+                                savedScreenCalls.addAll(completedCalls)
+                            } else {
+                                updateConversation(conversationId, updated)
+                            }
                             updated
                         }
 
+                        val reply = chunk.messages.lastOrNull()
+                        if (applicationReceipt == null && reply != null && reply.role == MessageRole.ASSISTANT &&
+                            (reply.id !in existingMessageIds || reply.getTools().any { it.isPending })) {
+                            if (reply.getTools().any { it.toolName in screenTools }) screenOperation = true
+                            if (!isForeground.value && (screenOperation || reply.getTools().any { it.isPending })) {
+                                val question = reply.getTools().firstOrNull { it.toolName == "ask_user" && it.isPending }
+                                withContext(Dispatchers.Main.immediate) {
+                                    val overlay = RikkaAccessibilityService.instance?.operationOverlay
+                                    if (screenOperation || overlay?.belongsTo(conversationId.toString()) == true) {
+                                        overlay?.show(conversationId.toString(), question?.toolCallId)
+                                    }
+                                }
+                            }
+                        }
                         // 如果应用不在前台，发送 Live Update 通知
                         val hasNewReply = applicationReceipt == null ||
                             updatedConversation.currentMessages.lastOrNull()?.id !=

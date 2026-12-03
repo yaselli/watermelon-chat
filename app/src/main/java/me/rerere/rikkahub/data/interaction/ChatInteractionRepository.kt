@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.data.interaction
 
+import me.rerere.rikkahub.utils.splitIntoBubbleSegments
 import androidx.room.withTransaction
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.db.AppDatabase
@@ -57,7 +58,9 @@ class ChatInteractionRepository(
         val active = reactions.filter { reaction ->
             val source = visible[reaction.messageId] ?: return@filter false
             val segments = reactionSegments(source, assistant)
-            if (reaction.quote.isEmpty()) segments.isEmpty() else reaction.quote in segments
+            if (reaction.quote.isEmpty()) segments.isEmpty() else segments.any {
+                it == reaction.quote || reaction.quote in it.splitIntoBubbleSegments()
+            }
         }
         return prepareReactionContext(sourceMessages, active, enabled = true)
     }

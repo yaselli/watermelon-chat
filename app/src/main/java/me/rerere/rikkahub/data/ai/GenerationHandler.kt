@@ -6,6 +6,7 @@
 
 package me.rerere.rikkahub.data.ai
  
+import me.rerere.rikkahub.data.model.withQuoteForRequest
 import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.data.interaction.ChatInteractionRepository
 import me.rerere.rikkahub.data.interaction.ReactionContextTurn
@@ -146,6 +147,7 @@ class GenerationHandler(
         val discovery = createToolDiscoverySession(assistant, settings, model, tools)
         var fullToolBytes = 0L
         var requestProfile: JsonElement? = null
+        val quoteTarget = messages.lastOrNull { it.role == MessageRole.USER }?.id.takeIf { usageSource == UsageSource.CHAT }
         val originalMessageIds = messages.mapTo(hashSetOf()) { it.id }
         val completedMessages = runGenerationToolLoop(
             initialMessages = messages,
@@ -195,6 +197,7 @@ class GenerationHandler(
             generateTurn = { currentMessages, toolsInternal, _ ->
                 var turnMessages = currentMessages
                 generateInternal(
+                    quoteTarget = quoteTarget,
                     assistant = assistant,
                     settings = settings,
                     messages = turnMessages,
@@ -296,6 +299,7 @@ class GenerationHandler(
         .flowOn(Dispatchers.IO)
  
     private suspend fun generateInternal(
+        quoteTarget: kotlin.uuid.Uuid?,
         assistant: Assistant,
         settings: Settings,
         messages: List<UIMessage>,
@@ -427,7 +431,8 @@ class GenerationHandler(
             if (system.isNotBlank()) add(UIMessage.system(prompt = system))
             val compacted = selectCompactedContext(messages, contextCompaction)
             compacted.summary?.let { add(contextSummaryMessage(it)) }
-            addAll(selectGenerationHistory(compacted.messages, assistant.contextMessageSize, GenerationScene.CHAT))
+            addAll(selectGenerationHistory(compacted.messages, assistant.contextMessageSize, GenerationScene.CHAT)
+                .map { it.withQuoteForRequest(quoteTarget) })
         }.also { captureSystem("系统初始组装后", it) }.transforms(
             transformers = transformers,
             context = context,

@@ -83,7 +83,7 @@ internal fun ChatMessageTextBubbles(
     onUserMessageClick: (() -> Unit)?,
     onClickCitation: (String) -> Unit,
     avatar: @Composable () -> Unit,
-    onLongClick: (() -> Unit)?,
+    onLongClick: ((String) -> Unit)?,
     streaming: Boolean = false,
 ) {
     val display = LocalDisplaySettings.current
@@ -102,7 +102,7 @@ internal fun ChatMessageTextBubbles(
     val scheme = MaterialTheme.colorScheme
     val bubbleColor = (if (isUser) display.userBubbleColor else display.assistantBubbleColor)
         ?.toComposeColor() ?: if (isUser) scheme.secondaryContainer else scheme.surfaceContainerHigh
-    BubbleTextSelection(enabled = !everyday) {
+    BubbleTextSelection(enabled = !everyday && onLongClick == null) {
         Column(
             verticalArrangement = Arrangement.spacedBy(if (everyday) 6.dp else 4.dp),
             horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
@@ -120,7 +120,7 @@ internal fun ChatMessageTextBubbles(
                                 overlayEnabled = display.bubbleImageOverlayEnabled,
                                 bubbleAlpha = 1f - display.chatBubbleTransparency / 100f,
                                 onClick = if (isUser) onUserMessageClick else null,
-                                onLongClick = if (everyday) onLongClick else null,
+                                onLongClick = onLongClick?.let { callback -> { callback(segment) } },
                                 shape = if (everyday && !softShadow) chatBubbleShape(isUser) else null,
                                 streaming = streaming,
                             ) {
@@ -145,7 +145,11 @@ internal fun ChatMessageTextBubbles(
                                         visual = true,
                                     ),
                                 onClickCitation = onClickCitation,
-                                modifier = if (streaming) Modifier else Modifier.animateContentSize(),
+                                modifier = (if (streaming) Modifier else Modifier.animateContentSize()).then(
+                                    if (onLongClick == null) Modifier else Modifier.combinedClickable(
+                                        onClick = {}, onLongClick = { onLongClick(segment) },
+                                    )
+                                ),
                             )
                         }
                         MessageReactionBar(segment, reactions, onReact)

@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.data.export
 
+import me.rerere.rikkahub.data.model.quoteMetadata
+import me.rerere.rikkahub.data.model.quotePreview
 import android.content.Context
 import android.net.Uri
 import androidx.core.net.toUri
@@ -156,7 +158,7 @@ object ConversationArchive {
                     id = Uuid.random(), assistantId = assistantId, title = "归档 · ${source.title}",
                     folderId = null, config = null, contextCompaction = null, workspaceCwd = null,
                     messageNodes = source.messageNodes.map { node -> node.copy(id = Uuid.random(),
-                        messages = node.messages.map { it.copy(id = Uuid.random(), localMetadata = null) }) },
+                        messages = node.messages.map { it.copy(id = Uuid.random(), localMetadata = it.quotePreview()?.let(::quoteMetadata)) }) },
                 ) }
                 // Source archive paths must never grant access to unrelated local files on this device.
                 require(restored.files.filter { it.scheme in listOf("file", "content") }.all { it in created }) {

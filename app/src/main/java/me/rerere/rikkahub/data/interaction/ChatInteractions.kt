@@ -62,6 +62,7 @@ fun resolveReactionTarget(
 fun resolveReactionQuote(message: UIMessage, assistant: Assistant, quote: String): String {
     val segments = reactionSegments(message, assistant)
     if (quote.isEmpty()) return segments.lastOrNull().orEmpty()
+    if (segments.any { quote in it.splitIntoBubbleSegments() }) return quote
     return segments.firstOrNull { it == quote } ?: segments.filter { it.contains(quote) }.let { matches ->
         require(matches.size == 1) { "请指定唯一的一句原文" }
         matches.single()

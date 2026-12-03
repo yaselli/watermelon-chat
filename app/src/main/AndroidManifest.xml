@@ -105,6 +105,11 @@
       android:showWhenLocked="true"
       android:turnScreenOn="true"
       android:theme="@style/Theme.Rikkahub" />
+    <activity android:name=".FloatingChatActivity"
+      android:exported="false" android:excludeFromRecents="true"
+      android:taskAffinity="${applicationId}.floatingchat"
+      android:configChanges="keyboardHidden|orientation|screenSize"
+      android:windowSoftInputMode="adjustResize" android:theme="@style/Theme.Rikkahub.FloatingChat" />
     <activity
       android:name=".RouteActivity"
       android:configChanges="keyboardHidden|orientation|screenSize"

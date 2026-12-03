@@ -6,6 +6,7 @@
 
 package me.rerere.rikkahub.ui.components.message
 
+import me.rerere.rikkahub.data.model.quotePreview
 import me.rerere.rikkahub.data.music.musicCard
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import android.content.Intent
@@ -159,6 +160,7 @@ fun ChatMessage(
     reactions: List<MessageReaction> = emptyList(),
     onReact: ((String, String) -> Unit)? = null,
     onAvatarInteraction: ((UIMessage) -> Unit)? = null,
+    onQuote: ((String) -> Unit)? = null,
     avatarPulse: String? = null,
     conversationId: String = "",
 ) {
@@ -194,8 +196,10 @@ fun ChatMessage(
             }
         }
     )
+    var selectedBubble by remember(message.id) { mutableStateOf<String?>(null) }
     var showActionsSheet by remember { mutableStateOf(false) }
     var showProcessSheet by remember(message.id) { mutableStateOf(false) }
+    var reactionBubble by remember(message.id) { mutableStateOf<String?>(null) }
     var showReactionPicker by remember(message.id) { mutableStateOf(false) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
     val navController = LocalNavController.current
@@ -261,8 +265,26 @@ fun ChatMessage(
                 bubbleAvatar = {
                     ChatBubbleAvatar(message.role == MessageRole.USER, model, assistant, avatarGesture)
                 },
-                onBubbleLongClick = { showActionsSheet = true },
+                onBubbleLongClick = { selectedBubble = null; showActionsSheet = true },
+                onTextLongClick = { selectedBubble = it; showActionsSheet = true },
             )
+
+            message.quotePreview()?.let { quote ->
+                Surface(
+                    modifier = Modifier.padding(end = if (everyday) 40.dp else 0.dp).widthIn(max = 300.dp),
+                    shape = RoundedCornerShape(5.dp),
+                    color = Color.White.copy(alpha = 0.94f),
+                    contentColor = Color(0xFF595959),
+                ) {
+                    Text(
+                        text = quote,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
 
             message.translation?.let { translation ->
                 CollapsibleTranslationText(
@@ -313,7 +335,14 @@ fun ChatMessage(
         }
     }
     if (showActionsSheet) {
+        val source = selectedBubble ?: message.parts.filterIsInstance<UIMessagePart.Text>()
+            .filterNot { it.isExtraInfoInjectionPart() }.joinToString("\n") { it.text }
         ChatMessageActionsSheet(
+            onQuote = if (onQuote == null || source.isBlank()) null else ({
+                val author = if (message.role == MessageRole.USER) settings.userNickname.ifBlank { "我" }
+                    else assistant?.name.orEmpty().ifBlank { "助手" }
+                onQuote("$author：${source.take(2000)}")
+            }),
             message = message,
             onEdit = onEdit,
             onDelete = onDelete,
@@ -325,7 +354,10 @@ fun ChatMessage(
             },
             isFavorite = isFavorite,
             onToggleFavorite = onToggleFavorite,
-            onReact = onReact?.let { { showReactionPicker = true } },
+            onReact = onReact?.let {
+                val target = selectedBubble
+                { reactionBubble = target; showReactionPicker = true }
+            },
             onMessageActions = {
                 if (everyday) {
                     Column {
@@ -361,6 +393,7 @@ fun ChatMessage(
                 }
             },
             onDismissRequest = {
+                selectedBubble = null
                 showActionsSheet = false
             }
         )
@@ -368,7 +401,7 @@ fun ChatMessage(
 
     if (showReactionPicker && onReact != null) {
         MessageReactionPicker(
-            reactionSegments(message, (assistant ?: Assistant()).let {
+            reactionBubble?.let { listOf(it) } ?: reactionSegments(message, (assistant ?: Assistant()).let {
                 if (everyday) it.copy(splitBubbleByLine = true, splitUserBubbleByLine = true) else it
             }),
             onDismiss = { showReactionPicker = false },
@@ -429,6 +462,7 @@ private fun MessagePartsBlock(
     reactions: List<MessageReaction> = emptyList(),
     onReact: ((String, String) -> Unit)? = null,
     bubbleAvatar: @Composable () -> Unit = {},
+    onTextLongClick: ((String) -> Unit)? = null,
     onBubbleLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -544,7 +578,7 @@ private fun MessagePartsBlock(
                                 onUserMessageClick = onUserMessageClick,
                                 onClickCitation = handleClickCitation,
                                 avatar = bubbleAvatar,
-                                onLongClick = onBubbleLongClick,
+                                onLongClick = onTextLongClick,
                                 streaming = loading && role == MessageRole.ASSISTANT,
                             )
                         }

@@ -243,6 +243,7 @@ fun ChatMessageActionsSheet(
     onShare: () -> Unit,
     onFork: () -> Unit,
     onSelectAndCopy: () -> Unit,
+    onQuote: (() -> Unit)? = null,
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
     onReact: (() -> Unit)? = null,
@@ -290,6 +291,12 @@ fun ChatMessageActionsSheet(
                         Text("☺", modifier = Modifier.padding(4.dp), style = MaterialTheme.typography.headlineSmall)
                         Text("贴表情", style = MaterialTheme.typography.titleMedium)
                     }
+                }
+            }
+
+            if (onQuote != null) {
+                Card(onClick = { onQuote(); onDismissRequest() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("引用", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
                 }
             }
 
