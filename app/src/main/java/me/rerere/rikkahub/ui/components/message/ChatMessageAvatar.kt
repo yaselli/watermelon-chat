@@ -112,7 +112,7 @@ fun ChatMessageUserAvatar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
-                modifier = Modifier,
+                modifier = Modifier.weight(1f, fill = false),
                 horizontalAlignment = Alignment.End,
             ) {
                 Text(
@@ -133,7 +133,7 @@ fun ChatMessageUserAvatar(
             Box(modifier = interactionModifier, contentAlignment = Alignment.Center) {
                 UIAvatar(
                     name = nickname,
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(48.dp),
                     value = avatar,
                     interactive = false,
                     loading = false,
@@ -143,7 +143,7 @@ fun ChatMessageUserAvatar(
                     offsetX = settings.displaySetting.userAvatarFrameOffsetX,
                     offsetY = settings.displaySetting.userAvatarFrameOffsetY,
                     scale = settings.displaySetting.userAvatarFrameScale,
-                    baseSize = 36f,
+                    baseSize = 48f,
                 )
             }
         }
@@ -173,7 +173,7 @@ fun ChatMessageAssistantAvatar(
                     Box(modifier = interactionModifier, contentAlignment = Alignment.Center) {
                         UIAvatar(
                             name = assistant.name,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(48.dp),
                             value = assistant.avatar,
                             interactive = false,
                             loading = loading,
@@ -183,7 +183,7 @@ fun ChatMessageAssistantAvatar(
                             offsetX = settings.displaySetting.aiAvatarFrameOffsetX,
                             offsetY = settings.displaySetting.aiAvatarFrameOffsetY,
                             scale = settings.displaySetting.aiAvatarFrameScale,
-                            baseSize = 32f,
+                            baseSize = 48f,
                         )
                     }
                 }
@@ -211,7 +211,7 @@ fun ChatMessageAssistantAvatar(
                     Box(modifier = interactionModifier, contentAlignment = Alignment.Center) {
                         AutoAIIcon(
                             name = model.modelId,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(48.dp),
                             loading = loading
                         )
                         AvatarFrameOverlay(
@@ -219,7 +219,7 @@ fun ChatMessageAssistantAvatar(
                             offsetX = settings.displaySetting.aiAvatarFrameOffsetX,
                             offsetY = settings.displaySetting.aiAvatarFrameOffsetY,
                             scale = settings.displaySetting.aiAvatarFrameScale,
-                            baseSize = 32f,
+                            baseSize = 48f,
                         )
                     }
                 }
