@@ -117,7 +117,8 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                 actions = {
                 },
                 colors = CustomColors.topBarColors.copy(
-                    scrolledContainerColor = CustomColors.topBarColors.containerColor
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
                 )
             )
         },

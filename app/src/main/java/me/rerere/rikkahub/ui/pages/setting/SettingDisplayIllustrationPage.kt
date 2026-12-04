@@ -421,7 +421,7 @@ fun SettingDisplayIllustrationPage(vm: SettingVM = koinViewModel()) {
                                         AvatarDisplay(
                                             name = displaySetting.userNickname,
                                             value = displaySetting.userAvatar,
-                                            modifier = Modifier.size(48.dp),
+                                            modifier = Modifier.size(36.dp),
                                             interactive = false,
                                         )
                                         // 挂件叠加层
@@ -431,7 +431,7 @@ fun SettingDisplayIllustrationPage(vm: SettingVM = koinViewModel()) {
                                                     x = displaySetting.userAvatarFrameOffsetX.dp,
                                                     y = displaySetting.userAvatarFrameOffsetY.dp
                                                 )
-                                                .size((48 * displaySetting.userAvatarFrameScale).dp)
+                                                .size((36 * displaySetting.userAvatarFrameScale).dp)
                                         ) {
                                             Image(
                                                 bitmap = userFrameBitmap.asImageBitmap(),
@@ -529,7 +529,7 @@ fun SettingDisplayIllustrationPage(vm: SettingVM = koinViewModel()) {
                                         AvatarDisplay(
                                             name = settings.getCurrentAssistant().name,
                                             value = settings.getCurrentAssistant().avatar,
-                                            modifier = Modifier.size(48.dp),
+                                            modifier = Modifier.size(32.dp),
                                             interactive = false,
                                         )
                                         // 挂件叠加层
@@ -539,7 +539,7 @@ fun SettingDisplayIllustrationPage(vm: SettingVM = koinViewModel()) {
                                                     x = displaySetting.aiAvatarFrameOffsetX.dp,
                                                     y = displaySetting.aiAvatarFrameOffsetY.dp
                                                 )
-                                                .size((48 * displaySetting.aiAvatarFrameScale).dp)
+                                                .size((32 * displaySetting.aiAvatarFrameScale).dp)
                                         ) {
                                             Image(
                                                 bitmap = aiFrameBitmap.asImageBitmap(),
