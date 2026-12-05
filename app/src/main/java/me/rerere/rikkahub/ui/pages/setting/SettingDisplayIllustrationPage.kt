@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.ui.components.ui.AvatarDisplay
 import me.rerere.rikkahub.data.datastore.DisplaySetting
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
@@ -416,13 +418,11 @@ fun SettingDisplayIllustrationPage(vm: SettingVM = koinViewModel()) {
                                             .height(160.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        // 参考圆形头像
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(0.dp)
-                                                .size(80.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        AvatarDisplay(
+                                            name = displaySetting.userNickname,
+                                            value = displaySetting.userAvatar,
+                                            modifier = Modifier.size(36.dp),
+                                            interactive = false,
                                         )
                                         // 挂件叠加层
                                         Box(
@@ -431,7 +431,7 @@ fun SettingDisplayIllustrationPage(vm: SettingVM = koinViewModel()) {
                                                     x = displaySetting.userAvatarFrameOffsetX.dp,
                                                     y = displaySetting.userAvatarFrameOffsetY.dp
                                                 )
-                                                .size((80 * displaySetting.userAvatarFrameScale).dp)
+                                                .size((36 * displaySetting.userAvatarFrameScale).dp)
                                         ) {
                                             Image(
                                                 bitmap = userFrameBitmap.asImageBitmap(),
@@ -526,13 +526,11 @@ fun SettingDisplayIllustrationPage(vm: SettingVM = koinViewModel()) {
                                             .height(160.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        // 参考圆形头像
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(0.dp)
-                                                .size(80.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        AvatarDisplay(
+                                            name = settings.getCurrentAssistant().name,
+                                            value = settings.getCurrentAssistant().avatar,
+                                            modifier = Modifier.size(32.dp),
+                                            interactive = false,
                                         )
                                         // 挂件叠加层
                                         Box(
@@ -541,7 +539,7 @@ fun SettingDisplayIllustrationPage(vm: SettingVM = koinViewModel()) {
                                                     x = displaySetting.aiAvatarFrameOffsetX.dp,
                                                     y = displaySetting.aiAvatarFrameOffsetY.dp
                                                 )
-                                                .size((80 * displaySetting.aiAvatarFrameScale).dp)
+                                                .size((32 * displaySetting.aiAvatarFrameScale).dp)
                                         ) {
                                             Image(
                                                 bitmap = aiFrameBitmap.asImageBitmap(),

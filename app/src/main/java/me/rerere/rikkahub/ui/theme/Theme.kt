@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import me.rerere.rikkahub.ui.components.ui.LocalExportContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
@@ -165,7 +166,11 @@ fun RikkahubTheme(
             colorScheme = finalColorScheme,
             typography = Typography,
             content = {
-                MaterialBackdrop(background = { ThemeMaterialBackground() }, captureBackground = false) { content() }
+                if (LocalExportContext.current) {
+                    content()
+                } else {
+                    MaterialBackdrop(background = { ThemeMaterialBackground() }, captureBackground = false) { content() }
+                }
             },
             motionScheme = MotionScheme.expressive()
         )

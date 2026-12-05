@@ -1,5 +1,9 @@
 package me.rerere.rikkahub.ui.components.music
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -20,6 +25,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.composables.icons.lucide.*
@@ -49,6 +57,30 @@ internal fun MusicCover(url: String, modifier: Modifier = Modifier, round: Boole
             contentScale = ContentScale.Crop,
         )
     }
+}
+
+/** Only the mini-player artwork rotates; pause and lifecycle stops preserve its angle. */
+@Composable
+private fun RotatingMusicCover(current: MusicPlayback) {
+    val rotation = remember(current.item.id) { Animatable(0f) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val playing = current.state == "playing"
+    LaunchedEffect(rotation, playing, lifecycle) {
+        if (playing) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                rotation.snapTo(rotation.value % 360f)
+                rotation.animateTo(
+                    targetValue = rotation.value + 360f,
+                    animationSpec = infiniteRepeatable(tween(12_000, easing = LinearEasing)),
+                )
+            }
+        }
+    }
+    MusicCover(
+        current.song.coverUrl,
+        Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation.value % 360f },
+        round = true,
+    )
 }
 
 @Composable
@@ -100,7 +132,7 @@ internal fun MusicPlaybackControls(
         if (compact) {
             Row(Modifier.heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(40.dp).clickable(onClick = onOpen)) {
-                    MusicCover(current.song.coverUrl, Modifier.fillMaxSize(), round = true)
+                    RotatingMusicCover(current)
                     if (current.item.addedBy == "ta")
                         Icon(
                             Lucide.Headphones,

@@ -116,7 +116,10 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                 scrollBehavior = scrollBehavior,
                 actions = {
                 },
-                colors = CustomColors.topBarColors
+                colors = CustomColors.topBarColors.copy(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
+                )
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
