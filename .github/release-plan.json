@@ -1,0 +1,11 @@
+{
+  "version": "2.4.5",
+  "versionCode": 183,
+  "testedCommit": "8624ca2faaefbdd701b7079179b4efb1af6bc2d0",
+  "channels": [
+    "release",
+    "debug"
+  ],
+  "notes": "docs/releases/2.4.5.md",
+  "verifiedRuns": {}
+}

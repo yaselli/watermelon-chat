@@ -6,24 +6,23 @@
 
 package me.rerere.rikkahub.ui.components.message
 
+import me.rerere.rikkahub.data.model.quotePreview
+import me.rerere.rikkahub.data.music.musicCard
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
-
-import me.rerere.rikkahub.ui.theme.glassSurface
-
 import android.content.Intent
 import android.media.MediaPlayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +43,9 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import me.rerere.rikkahub.ui.theme.MaterialModalBottomSheet as ModalBottomSheet
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,7 +63,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -95,19 +95,17 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessageAnnotation
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.datastore.UiMaterialStyle
+import me.rerere.rikkahub.data.datastore.ChatDisplayMode
 import me.rerere.ai.ui.isEmptyUIMessage
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.File02
-import me.rerere.hugeicons.stroke.MusicNote03
 import me.rerere.hugeicons.stroke.PlayCircle
 import me.rerere.hugeicons.stroke.PauseCircle
 import me.rerere.hugeicons.stroke.Video01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.model.Assistant
-import me.rerere.rikkahub.data.model.AssistantAffectScope
 import me.rerere.rikkahub.data.model.MessageNode
-import me.rerere.rikkahub.data.model.replaceRegexes
 import me.rerere.rikkahub.data.ai.transformers.isExtraInfoInjectionPart
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
@@ -122,15 +120,22 @@ import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.data.datastore.ChatFontFamily
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.layout.ContentScale
+import me.rerere.rikkahub.data.interaction.reactionSegments
+import me.rerere.rikkahub.data.interaction.avatarInteractionText
+import me.rerere.rikkahub.data.interaction.avatarInteraction
+import me.rerere.rikkahub.data.interaction.MessageReaction
 import androidx.compose.foundation.Image
 import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.rikkahub.utils.base64Encode
 import me.rerere.rikkahub.utils.openUrl
 import coil3.compose.AsyncImage
-import me.rerere.rikkahub.utils.splitIntoBubbleSegments
 import me.rerere.rikkahub.utils.urlDecode
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
+import me.rerere.rikkahub.ui.theme.LocalThemeMaterial
+import me.rerere.rikkahub.ui.theme.MaterialRole
+import me.rerere.rikkahub.ui.theme.profile
+import me.rerere.rikkahub.ui.theme.themeMaterial
 
 @Composable
 fun ChatMessage(
@@ -152,9 +157,27 @@ fun ChatMessage(
     onClearTranslation: (UIMessage) -> Unit = {},
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
+    reactions: List<MessageReaction> = emptyList(),
+    onReact: ((String, String) -> Unit)? = null,
+    onAvatarInteraction: ((UIMessage) -> Unit)? = null,
+    onQuote: ((String) -> Unit)? = null,
+    avatarPulse: String? = null,
+    conversationId: String = "",
 ) {
     val message = node.messages[node.selectIndex]
+    if (message.avatarInteraction() != null) {
+        Text(
+            text = message.avatarInteractionText(),
+            modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
+            textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    val avatarGesture = avatarInteractionModifier(avatarPulse,
+        onAvatarInteraction?.let { callback -> { callback(message) } })
     val settings = LocalDisplaySettings.current
+    val everyday = settings.chatDisplayMode == ChatDisplayMode.EVERYDAY
     val textStyle = LocalTextStyle.current.copy(
         fontSize = LocalTextStyle.current.fontSize * settings.fontSizeRatio,
         color = settings.chatTextColor?.let { it.toComposeColor() } ?: Color.Unspecified,
@@ -173,7 +196,11 @@ fun ChatMessage(
             }
         }
     )
+    var selectedBubble by remember(message.id) { mutableStateOf<String?>(null) }
     var showActionsSheet by remember { mutableStateOf(false) }
+    var showProcessSheet by remember(message.id) { mutableStateOf(false) }
+    var reactionBubble by remember(message.id) { mutableStateOf<String?>(null) }
+    var showReactionPicker by remember(message.id) { mutableStateOf(false) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
     val navController = LocalNavController.current
     val context = LocalContext.current
@@ -183,7 +210,7 @@ fun ChatMessage(
         horizontalAlignment = if (message.role == MessageRole.USER) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        if (!message.parts.isEmptyUIMessage()) {
+        if (!everyday && !message.parts.isEmptyUIMessage()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth(),
@@ -195,19 +222,36 @@ fun ChatMessage(
                     model = model,
                     assistant = assistant,
                     loading = loading,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    interactionModifier = avatarGesture,
                 )
                 ChatMessageUserAvatar(
                     message = message,
                     avatar = settings.userAvatar,
                     nickname = settings.userNickname,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    interactionModifier = avatarGesture,
                 )
             }
         }
         ProvideTextStyle(textStyle) {
+            if (everyday && loading && message.role == MessageRole.ASSISTANT && message.parts.none {
+                (it is UIMessagePart.Text && !it.isExtraInfoInjectionPart() && it.text.isNotBlank())
+                    || it is UIMessagePart.Image || it is UIMessagePart.Audio
+                    || it is UIMessagePart.VoiceMessage || it is UIMessagePart.Video || it is UIMessagePart.Document
+            }) {
+                ChatBubbleRow(
+                    enabled = true,
+                    isUser = false,
+                    avatar = { ChatBubbleAvatar(false, model, assistant, avatarGesture) },
+                    onLongClick = { showActionsSheet = true },
+                ) {
+                    Text("正在回复…", Modifier.padding(8.dp), color = colorScheme.onSurfaceVariant)
+                }
+            }
             MessagePartsBlock(
                 assistant = assistant,
+                conversationId = conversationId,
                 role = message.role,
                 parts = message.parts,
                 annotations = message.annotations,
@@ -216,7 +260,31 @@ fun ChatMessage(
                 onToolApproval = onToolApproval,
                 onToolAnswer = onToolAnswer,
                 onUserMessageClick = if (message.role == MessageRole.USER) onEdit else null,
+                reactions = reactions,
+                onReact = onReact,
+                bubbleAvatar = {
+                    ChatBubbleAvatar(message.role == MessageRole.USER, model, assistant, avatarGesture)
+                },
+                onBubbleLongClick = { selectedBubble = null; showActionsSheet = true },
+                onTextLongClick = { selectedBubble = it; showActionsSheet = true },
             )
+
+            message.quotePreview()?.let { quote ->
+                Surface(
+                    modifier = Modifier.padding(end = if (everyday) 40.dp else 0.dp).widthIn(max = 300.dp),
+                    shape = RoundedCornerShape(5.dp),
+                    color = Color.White.copy(alpha = 0.94f),
+                    contentColor = Color(0xFF595959),
+                ) {
+                    Text(
+                        text = quote,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
 
             message.translation?.let { translation ->
                 CollapsibleTranslationText(
@@ -226,6 +294,9 @@ fun ChatMessage(
             }
         }
 
+        if (message.parts.none { it is UIMessagePart.Text }) {
+            MessageReactionBar("", reactions, onReact)
+        }
         val showActions = if (lastMessage) {
             !loading
         } else {
@@ -233,7 +304,7 @@ fun ChatMessage(
         }
 
         AnimatedVisibility(
-            visible = showActions,
+            visible = showActions && !everyday,
             enter = slideInVertically { it / 2 } + fadeIn(),
             exit = slideOutVertically { it / 2 } + fadeOut()
         ) {
@@ -254,12 +325,24 @@ fun ChatMessage(
             }
         }
 
-        ProvideTextStyle(textStyle) {
-            ChatMessageNerdLine(message = message)
+        if (everyday && node.messages.size > 1) {
+            ChatMessageBranchSelector(node = node, onUpdate = onUpdate)
+        }
+        if (!everyday) {
+            ProvideTextStyle(textStyle) {
+                ChatMessageNerdLine(message = message)
+            }
         }
     }
     if (showActionsSheet) {
+        val source = selectedBubble ?: message.parts.filterIsInstance<UIMessagePart.Text>()
+            .filterNot { it.isExtraInfoInjectionPart() }.joinToString("\n") { it.text }
         ChatMessageActionsSheet(
+            onQuote = if (onQuote == null || source.isBlank()) null else ({
+                val author = if (message.role == MessageRole.USER) settings.userNickname.ifBlank { "我" }
+                    else assistant?.name.orEmpty().ifBlank { "助手" }
+                onQuote("$author：${source.take(2000)}")
+            }),
             message = message,
             onEdit = onEdit,
             onDelete = onDelete,
@@ -271,6 +354,29 @@ fun ChatMessage(
             },
             isFavorite = isFavorite,
             onToggleFavorite = onToggleFavorite,
+            onReact = onReact?.let {
+                val target = selectedBubble
+                { reactionBubble = target; showReactionPicker = true }
+            },
+            onMessageActions = {
+                if (everyday) {
+                    Column {
+                        ChatMessageActionButtons(
+                            message = message,
+                            node = node,
+                            onUpdate = onUpdate,
+                            onRegenerate = { showActionsSheet = false; onRegenerate() },
+                            onOpenActionSheet = { showActionsSheet = false },
+                            onTranslate = onTranslate,
+                            onClearTranslation = onClearTranslation,
+                            showMoreButton = false,
+                        )
+                    }
+                }
+            },
+            onShowProcess = if (everyday && message.parts.any {
+                it is UIMessagePart.Reasoning || it is UIMessagePart.Tool
+            }) ({ showProcessSheet = true }) else null,
             onWebViewPreview = {
                 val textContent = message.parts
                     .filterIsInstance<UIMessagePart.Text>()
@@ -287,9 +393,48 @@ fun ChatMessage(
                 }
             },
             onDismissRequest = {
+                selectedBubble = null
                 showActionsSheet = false
             }
         )
+    }
+
+    if (showReactionPicker && onReact != null) {
+        MessageReactionPicker(
+            reactionBubble?.let { listOf(it) } ?: reactionSegments(message, (assistant ?: Assistant()).let {
+                if (everyday) it.copy(splitBubbleByLine = true, splitUserBubbleByLine = true) else it
+            }),
+            onDismiss = { showReactionPicker = false },
+            onSelect = { emoji, quote -> onReact(emoji, quote)
+                showReactionPicker = false },
+        )
+    }
+
+    if (showProcessSheet) {
+        ModalBottomSheet(onDismissRequest = { showProcessSheet = false }) {
+            CompositionLocalProvider(LocalDisplaySettings provides settings.copy(
+                chatDisplayMode = ChatDisplayMode.STANDARD,
+                showThinkingContent = true,
+            )) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("思考和工具记录", style = MaterialTheme.typography.titleMedium)
+                    MessagePartsBlock(
+                        assistant = assistant,
+                        conversationId = conversationId,
+                        role = message.role,
+                        model = model,
+                        parts = message.parts.filter { it is UIMessagePart.Reasoning || it is UIMessagePart.Tool },
+                        annotations = emptyList(),
+                        loading = loading,
+                        onToolApproval = onToolApproval,
+                        onToolAnswer = onToolAnswer,
+                    )
+                }
+            }
+        }
     }
 
     if (showSelectCopySheet) {
@@ -305,6 +450,7 @@ fun ChatMessage(
 @Composable
 private fun MessagePartsBlock(
     assistant: Assistant?,
+    conversationId: String,
     role: MessageRole,
     model: Model?,
     parts: List<UIMessagePart>,
@@ -313,14 +459,20 @@ private fun MessagePartsBlock(
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onUserMessageClick: (() -> Unit)? = null,
+    reactions: List<MessageReaction> = emptyList(),
+    onReact: ((String, String) -> Unit)? = null,
+    bubbleAvatar: @Composable () -> Unit = {},
+    onTextLongClick: ((String) -> Unit)? = null,
+    onBubbleLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
 
     // 消息输出HapticFeedback
     val hapticFeedback = LocalHapticFeedback.current
+    val softShadow = LocalThemeMaterial.current.style == UiMaterialStyle.SOFT_SHADOW
     val displaySettings = LocalDisplaySettings.current
-    val bubbleAlpha = 1f - displaySettings.chatBubbleTransparency / 100f
+    val everyday = displaySettings.chatDisplayMode == ChatDisplayMode.EVERYDAY
     val partsState by rememberUpdatedState(parts)
 
     val handleClickCitation: (String) -> Unit = remember {
@@ -357,17 +509,21 @@ private fun MessagePartsBlock(
     // Persisted extra information remains available to the model but must not appear as
     // another user bubble or expose sensitive device context in the normal chat UI.
     val groupedParts = remember(parts) {
-        parts.filterNot { it.isExtraInfoInjectionPart() }.groupMessageParts()
+        parts.filterNot { it.isExtraInfoInjectionPart() || it.musicCard() != null }.groupMessageParts()
     }
     groupedParts.fastForEach { block ->
         when (block) {
+            is MessagePartBlock.ChartBlock -> key("chart", block.index) {
+                me.rerere.rikkahub.ui.components.charts.ChartCard(spec = block.spec)
+            }
             is MessagePartBlock.ThinkingBlock -> {
-                if (block.steps.isNotEmpty()) {
-                    val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
+                val visibleSteps = block.steps.forChatDisplay(displaySettings.chatDisplayMode)
+                if (visibleSteps.isNotEmpty()) {
+                    val isReasoningOnlyBlock = visibleSteps.fastAll { it is ThinkingStep.ReasoningStep }
                     ChainOfThought(
-                        modifier = Modifier.animateContentSize(),
-                        steps = block.steps,
+                        steps = visibleSteps,
                         collapsedAdaptiveWidth = isReasoningOnlyBlock,
+                        animateSizeChanges = !loading,
                     ) { step ->
                         when (step) {
                             is ThinkingStep.ReasoningStep -> {
@@ -398,265 +554,159 @@ private fun MessagePartsBlock(
             }
 
             is MessagePartBlock.ContentBlock -> key(block.index) {
-                when (val part = block.part) {
-                    is UIMessagePart.Text -> {
-                        // 从显示文本中移除[zip:...]标记
-                        val displayText = remember(part.text) {
-                            part.text.replace(Regex("\\[zip:[^\\]]+\\]", RegexOption.IGNORE_CASE), "")
+                ChatBubbleRow(
+                    enabled = everyday && (block.part is UIMessagePart.Image || block.part is UIMessagePart.Audio
+                        || block.part is UIMessagePart.VoiceMessage || block.part is UIMessagePart.Video
+                        || block.part is UIMessagePart.Document),
+                    isUser = role == MessageRole.USER,
+                    avatar = bubbleAvatar,
+                    onLongClick = onBubbleLongClick,
+                ) {
+                    when (val part = block.part) {
+                        is UIMessagePart.Text -> {
+                            // 从显示文本中移除[zip:...]标记
+                            val displayText = remember(part.text) {
+                                part.text.replace(Regex("\\[zip:[^\\]]+\\]", RegexOption.IGNORE_CASE), "")
+                            }
+
+                            ChatMessageTextBubbles(
+                                text = displayText,
+                                role = role,
+                                assistant = assistant,
+                                reactions = reactions,
+                                onReact = onReact,
+                                onUserMessageClick = onUserMessageClick,
+                                onClickCitation = handleClickCitation,
+                                avatar = bubbleAvatar,
+                                onLongClick = onTextLongClick,
+                                streaming = loading && role == MessageRole.ASSISTANT,
+                            )
                         }
 
-                        SelectionContainer {
-                            Column {
-                                if (role == MessageRole.USER) {
-                                    if (assistant?.splitUserBubbleByLine == true) {
-                                        // 分气泡: 按用户输入的换行 (\n) 拆成多个独立气泡,
-                                        // 拆分逻辑见 splitIntoBubbleSegments (会保护代码块/表格内部的换行)
-                                        val bubbleSegments = remember(displayText) {
-                                            displayText.splitIntoBubbleSegments()
-                                        }
-                                        Column(
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                            horizontalAlignment = Alignment.End,
-                                        ) {
-                                            bubbleSegments.fastForEachIndexed { segIndex, segment ->
-                                                key(segIndex) {
-                                                    BubbleSurface(
-                                                        imagePath = displaySettings.userBubbleImagePath,
-                                                        cornerRadius = displaySettings.bubbleCornerRadius.dp,
-                                                        color = displaySettings.userBubbleColor?.let { it.toComposeColor() } ?: MaterialTheme.colorScheme.secondaryContainer,
-                                                        overlayEnabled = displaySettings.bubbleImageOverlayEnabled,
-                                                        bubbleAlpha = bubbleAlpha,
-                                                        onClick = { onUserMessageClick?.invoke() },
-                                                    ) {
-                                                        MarkdownBlock(
-                                                            content = segment.replaceRegexes(
-                                                                assistant = assistant,
-                                                                scope = AssistantAffectScope.USER,
-                                                                visual = true,
-                                                            ),
-                                                            onClickCitation = handleClickCitation
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        BubbleSurface(
-                                            imagePath = displaySettings.userBubbleImagePath,
-                                            cornerRadius = displaySettings.bubbleCornerRadius.dp,
-                                            color = displaySettings.userBubbleColor?.let { it.toComposeColor() } ?: MaterialTheme.colorScheme.secondaryContainer,
-                                            overlayEnabled = displaySettings.bubbleImageOverlayEnabled,
-                                            bubbleAlpha = bubbleAlpha,
-                                            onClick = { onUserMessageClick?.invoke() },
-                                        ) {
-                                            MarkdownBlock(
-                                                content = displayText.replaceRegexes(
-                                                    assistant = assistant,
-                                                    scope = AssistantAffectScope.USER,
-                                                    visual = true,
-                                                ),
-                                                onClickCitation = handleClickCitation
-                                            )
-                                        }
-                                    }
-                                } else if (assistant?.splitBubbleByLine == true) {
-                                    // 分气泡: 按模型自己写的换行 (\n) 拆成多个独立气泡,
-                                    // 拆分逻辑见 splitIntoBubbleSegments (会保护代码块/表格内部的换行)
-                                    val bubbleSegments = remember(displayText) {
-                                        displayText.splitIntoBubbleSegments()
-                                    }
-                                    Column(
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        bubbleSegments.fastForEachIndexed { segIndex, segment ->
-                                            key(segIndex) {
-                                                if (displaySettings.showAssistantBubble) {
-                                                    BubbleSurface(
-                                                        imagePath = displaySettings.assistantBubbleImagePath,
-                                                        cornerRadius = displaySettings.bubbleCornerRadius.dp,
-                                                        color = displaySettings.assistantBubbleColor?.let { it.toComposeColor() } ?: MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                        overlayEnabled = displaySettings.bubbleImageOverlayEnabled,
-                                                        bubbleAlpha = bubbleAlpha,
-                                                    ) {
-                                                        MarkdownBlock(
-                                                            content = segment.replaceRegexes(
-                                                                assistant = assistant,
-                                                                scope = AssistantAffectScope.ASSISTANT,
-                                                                visual = true,
-                                                            ),
-                                                            onClickCitation = handleClickCitation,
-                                                        )
-                                                    }
-                                                } else {
-                                                    MarkdownBlock(
-                                                        content = segment.replaceRegexes(
-                                                            assistant = assistant,
-                                                            scope = AssistantAffectScope.ASSISTANT,
-                                                            visual = true,
-                                                        ),
-                                                        onClickCitation = handleClickCitation,
-                                                        modifier = Modifier
-                                                            .animateContentSize()
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    if (displaySettings.showAssistantBubble) {
-                                        BubbleSurface(
-                                            imagePath = displaySettings.assistantBubbleImagePath,
-                                            cornerRadius = displaySettings.bubbleCornerRadius.dp,
-                                            color = displaySettings.assistantBubbleColor?.let { it.toComposeColor() } ?: MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            overlayEnabled = displaySettings.bubbleImageOverlayEnabled,
-                                            bubbleAlpha = bubbleAlpha,
-                                        ) {
-                                            MarkdownBlock(
-                                                content = displayText.replaceRegexes(
-                                                    assistant = assistant,
-                                                    scope = AssistantAffectScope.ASSISTANT,
-                                                    visual = true,
-                                                ),
-                                                onClickCitation = handleClickCitation,
-                                            )
-                                        }
-                                    } else {
-                                        MarkdownBlock(
-                                            content = displayText.replaceRegexes(
-                                                assistant = assistant,
-                                                scope = AssistantAffectScope.ASSISTANT,
-                                                visual = true,
-                                            ),
-                                            onClickCitation = handleClickCitation,
-                                            modifier = Modifier
-                                                .animateContentSize()
-                                        )
-                                    }
+                        is UIMessagePart.Video -> {
+                            Surface(
+                                tonalElevation = 2.dp,
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_VIEW)
+                                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    intent.data = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        part.url.toUri().toFile()
+                                    )
+                                    val chooserIndent = Intent.createChooser(intent, null)
+                                    context.startActivity(chooserIndent)
+                                },
+                                modifier = Modifier,
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+                                    Icon(HugeIcons.Video01, null)
                                 }
-
                             }
                         }
-                    }
 
-                    is UIMessagePart.Video -> {
-                        Surface(
-                            tonalElevation = 2.dp,
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_VIEW)
-                                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                intent.data = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    part.url.toUri().toFile()
-                                )
-                                val chooserIndent = Intent.createChooser(intent, null)
-                                context.startActivity(chooserIndent)
-                            },
-                            modifier = Modifier,
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
-                                Icon(HugeIcons.Video01, null)
-                            }
+                        is UIMessagePart.Audio -> {
+                            AudioPlayerBubble(url = part.url)
                         }
-                    }
 
-                    is UIMessagePart.Audio -> {
-                        AudioPlayerBubble(url = part.url)
-                    }
-
-                    is UIMessagePart.VoiceMessage -> {
-                        VoiceMessageBubble(
-                            voiceMessage = part,
-                            isUser = role == MessageRole.USER,
-                        )
-                    }
-
-                    is UIMessagePart.Image -> {
-                        val isImageLoading =
-                            part.url.isBlank() || part.url.matches(Regex("^data:image/[^;]*;base64,\\s*$"))
-                        if (isImageLoading) {
-                            Box(
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .shimmer(isLoading = true)
-                            )
-                        } else {
-                            ZoomableAsyncImage(
-                                model = part.url,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .height(72.dp)
+                        is UIMessagePart.VoiceMessage -> {
+                            VoiceMessageBubble(
+                                voiceMessage = part,
+                                isUser = role == MessageRole.USER,
                             )
                         }
-                    }
 
-                    is UIMessagePart.Document -> {
-                        Surface(
-                            tonalElevation = 2.dp,
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_VIEW)
-                                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                intent.data = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    part.url.toUri().toFile()
-                                )
-                                val chooserIndent = Intent.createChooser(intent, null)
-                                context.startActivity(chooserIndent)
-                            },
-                            modifier = Modifier,
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.tertiaryContainer
-                        ) {
-                            ProvideTextStyle(MaterialTheme.typography.labelSmall) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    when (part.mime) {
-                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> {
-                                            Icon(
-                                                painter = painterResource(R.drawable.docx),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-
-                                        "application/pdf" -> {
-                                            Icon(
-                                                painter = painterResource(R.drawable.pdf),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-
-                                        else -> {
-                                            Icon(
-                                                imageVector = HugeIcons.File02,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Text(
-                                        text = part.fileName,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 200.dp)
+                        is UIMessagePart.Image -> {
+                            val isImageLoading =
+                                part.url.isBlank() || part.url.matches(Regex("^data:image/[^;]*;base64,\\s*$"))
+                            val imageContent: @Composable () -> Unit = {
+                                if (isImageLoading) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(72.dp)
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .shimmer(isLoading = true)
+                                    )
+                                } else {
+                                    ZoomableAsyncImage(
+                                        model = part.url,
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .height(if (softShadow) 136.dp else 72.dp)
                                     )
                                 }
                             }
+                            if (softShadow) SoftShadowBubble(content = imageContent) else imageContent()
                         }
-                    }
 
-                    else -> {
-                        // Skip unknown part types (e.g., deprecated ToolCall, ToolResult, Search)
+                        is UIMessagePart.Document -> {
+                            Surface(
+                                tonalElevation = 2.dp,
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_VIEW)
+                                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    intent.data = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        part.url.toUri().toFile()
+                                    )
+                                    val chooserIndent = Intent.createChooser(intent, null)
+                                    context.startActivity(chooserIndent)
+                                },
+                                modifier = Modifier,
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.tertiaryContainer
+                            ) {
+                                ProvideTextStyle(MaterialTheme.typography.labelSmall) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        when (part.mime) {
+                                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.docx),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+
+                                            "application/pdf" -> {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.pdf),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+
+                                            else -> {
+                                                Icon(
+                                                    imageVector = HugeIcons.File02,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Text(
+                                            text = part.fileName,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 200.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        else -> {
+                                // Skip unknown part types (e.g., deprecated ToolCall, ToolResult,
+                                // Search)
+                            }
                     }
                 }
             }
@@ -666,8 +716,7 @@ private fun MessagePartsBlock(
     // Annotations (always rendered at the end)
     if (annotations.isNotEmpty()) {
         Column(
-            modifier = Modifier.animateContentSize(),
-        ) {
+            modifier = Modifier.animateContentSize()) {
             var expand by remember { mutableStateOf(false) }
             if (expand) {
                 ProvideTextStyle(
@@ -690,6 +739,7 @@ private fun MessagePartsBlock(
                     ) {
                         annotations.fastForEachIndexed { index, annotation ->
                             when (annotation) {
+                                is UIMessageAnnotation.AvatarInteraction -> Unit
                                 is UIMessageAnnotation.UrlCitation -> {
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -726,41 +776,79 @@ private fun MessagePartsBlock(
     if (role == MessageRole.ASSISTANT) {
         EditedFilesList(parts = parts, assistant = assistant)
     }
+    me.rerere.rikkahub.ui.components.music.SharedMusicCards(
+        parts, assistant?.id?.toString().orEmpty(), conversationId = conversationId,
+    )
 }
 
 @Composable
-private fun BubbleSurface(
+private fun SoftShadowBubble(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(13.dp)
+    val ink = MaterialTheme.colorScheme.onSurface
+    Surface(
+        modifier = Modifier.themeMaterial(shape, MaterialTheme.colorScheme.surface, MaterialRole.BUBBLE).then(modifier),
+        shape = shape,
+        color = Color.Transparent,
+        contentColor = ink,
+    ) {
+        Box(Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+            ProvideTextStyle(LocalTextStyle.current.copy(color = ink, fontFamily = FontFamily.Serif)) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BubbleSurface(
     imagePath: String,
     cornerRadius: Dp,
     color: Color,
     overlayEnabled: Boolean,
     bubbleAlpha: Float,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    shape: Shape? = null,
+    streaming: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val hasImage = imagePath.isNotBlank() && java.io.File(imagePath).exists()
-    val materialStyle = LocalDisplaySettings.current.bubbleMaterialStyle
-    val bubbleShape = RoundedCornerShape(cornerRadius)
+    val materialStyle = LocalThemeMaterial.current.style
+    val bubbleShape = shape ?: RoundedCornerShape(cornerRadius)
+    val clickModifier = when {
+        onLongClick != null -> Modifier.combinedClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
+        onClick != null -> Modifier.clickable(onClick = onClick)
+        else -> Modifier
+    }
 
-    if (materialStyle == UiMaterialStyle.LIQUID_GLASS) {
+    if (materialStyle == UiMaterialStyle.SOFT_SHADOW) {
+        SoftShadowBubble(clickModifier, content)
+    } else if (materialStyle != UiMaterialStyle.ORIGINAL) {
         Box(
             modifier = Modifier
-                .animateContentSize()
                 .shadow(
-                    elevation = 5.dp,
+                    elevation =
+                            LocalThemeMaterial.current
+                                .profile(LocalDarkMode.current, MaterialRole.BUBBLE)
+                                .elevation
+                                .dp,
                     shape = bubbleShape,
                     ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
                     spotColor = Color.Black.copy(alpha = 0.10f),
                 )
-                .glassSurface(
-                    shape = bubbleShape,
-                    tint = color,
-                    dark = LocalDarkMode.current,
-                    opacity = bubbleAlpha,
-                    drawFill = !hasImage,
-                )
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .clip(bubbleShape)
+                .then(clickModifier)
         ) {
+            // Sample the wallpaper behind the bubble on its own layer so the text
+            // can lay out and draw independently as the reply grows.
+            val materialBackground = Modifier.matchParentSize().themeMaterial(
+                shape = bubbleShape,
+                tint = color,
+                role = MaterialRole.BUBBLE,
+                opacity = bubbleAlpha,
+                drawFill = !hasImage,
+            )
+            if (!hasImage) Box(materialBackground)
             if (hasImage) {
                 AsyncImage(
                     model = imagePath,
@@ -774,30 +862,8 @@ private fun BubbleSurface(
                             .background(color.copy(alpha = bubbleAlpha))
                     )
                 }
+                Box(materialBackground)
             }
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
-                content()
-            }
-        }
-    } else if (materialStyle == UiMaterialStyle.FROSTED) {
-        Box(
-            modifier = Modifier
-                .animateContentSize()
-                .shadow(
-                    elevation = 4.dp,
-                    shape = bubbleShape,
-                    ambientColor = Color.Transparent,
-                    spotColor = Color.Black.copy(alpha = 0.08f),
-                )
-                .clip(bubbleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
-                .border(
-                    width = 0.8.dp,
-                    color = Color.White.copy(alpha = 0.38f),
-                    shape = bubbleShape,
-                )
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-        ) {
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
                 content()
             }
@@ -805,9 +871,9 @@ private fun BubbleSurface(
     } else if (hasImage) {
         Box(
             modifier = Modifier
-                .animateContentSize()
+                .then(if (streaming) Modifier else Modifier.animateContentSize())
                 .clip(bubbleShape)
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .then(clickModifier)
         ) {
             AsyncImage(
                 model = imagePath,
@@ -826,10 +892,9 @@ private fun BubbleSurface(
         }
     } else {
         Surface(
-            modifier = Modifier.animateContentSize(),
+            modifier = (if (streaming) Modifier else Modifier.animateContentSize()).then(clickModifier),
             shape = bubbleShape,
             color = color.copy(alpha = bubbleAlpha),
-            onClick = onClick ?: {},
         ) {
             Column(modifier = Modifier.padding(8.dp)) { content() }
         }
