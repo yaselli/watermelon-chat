@@ -1,11 +1,11 @@
 {
-  "version": "2.4.4",
-  "versionCode": 182,
-  "testedCommit": "92e1924b778633e55d4beaf3decd4aa3ff57aee1",
+  "version": "2.4.5",
+  "versionCode": 183,
+  "testedCommit": "8624ca2faaefbdd701b7079179b4efb1af6bc2d0",
   "channels": [
     "release",
     "debug"
   ],
-  "notes": "docs/releases/2.4.4.md",
+  "notes": "docs/releases/2.4.5.md",
   "verifiedRuns": {}
 }
