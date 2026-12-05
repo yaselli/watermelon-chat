@@ -14,6 +14,8 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
+import android.os.SystemClock
+import me.rerere.asr.ASRTiming
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +65,7 @@ class SiliconFlowASRController(
     private var onTranscriptChange: ((String) -> Unit)? = null
     private var audioBuffer: ByteArrayOutputStream? = null
     private var recordingStartTime: Long = 0L
+    private var lastVoiceAt: Long? = null
     private var amplitudesBuffer = mutableListOf<Float>()
 
     override fun start(onTranscriptChange: (String) -> Unit) {
@@ -80,6 +83,7 @@ class SiliconFlowASRController(
         audioBuffer = ByteArrayOutputStream()
         amplitudesBuffer = mutableListOf()
         recordingStartTime = System.currentTimeMillis()
+        lastVoiceAt = null
         _state.update {
             ASRState(
                 status = ASRStatus.Listening,
@@ -99,9 +103,10 @@ class SiliconFlowASRController(
         releaseRecorder()
 
         if (buffer != null && buffer.size() > 0) {
-            _state.update { it.copy(status = ASRStatus.Stopping) }
+            val timing = ASRTiming(lastVoiceAt, SystemClock.elapsedRealtime())
+            _state.update { it.copy(status = ASRStatus.Stopping, timing = timing) }
             scope.launch {
-                transcribeAudio(buffer.toByteArray())
+                transcribeAudio(buffer.toByteArray(), timing)
             }
         } else {
             _state.update { it.copy(status = ASRStatus.Idle) }
@@ -169,7 +174,7 @@ class SiliconFlowASRController(
         }
     }
 
-    private suspend fun transcribeAudio(pcmData: ByteArray) {
+    private suspend fun transcribeAudio(pcmData: ByteArray, timing: ASRTiming) {
         val durationMs = System.currentTimeMillis() - recordingStartTime
 
         withContext(Dispatchers.IO) {
@@ -205,6 +210,8 @@ class SiliconFlowASRController(
                     .post(requestBody)
                     .build()
 
+                val requestTiming = timing.copy(requestAt = SystemClock.elapsedRealtime())
+                _state.update { it.copy(timing = requestTiming) }
                 val response = httpClient.newCall(request).execute()
                 val responseBody = response.body?.string()
 
@@ -240,7 +247,8 @@ class SiliconFlowASRController(
                             status = ASRStatus.Idle,
                             errorMessage = null,
                             audioFilePath = audioFile.absolutePath,
-                            durationMs = durationMs
+                            durationMs = durationMs,
+                            timing = requestTiming.copy(completedAt = SystemClock.elapsedRealtime())
                         )
                     }
                     onTranscriptChange?.invoke(text)
@@ -250,7 +258,8 @@ class SiliconFlowASRController(
                             status = ASRStatus.Idle,
                             errorMessage = null,
                             audioFilePath = audioFile.absolutePath,
-                            durationMs = durationMs
+                            durationMs = durationMs,
+                            timing = requestTiming.copy(completedAt = SystemClock.elapsedRealtime())
                         )
                     }
                 }
@@ -334,6 +343,7 @@ class SiliconFlowASRController(
 
                 // 检测是否有语音活动
                 if (recentAmplitude > 0.03f) {
+                    lastVoiceAt = SystemClock.elapsedRealtime()
                     lastAmplitudeTime = System.currentTimeMillis()
                     if (!speechDetected) {
                         speechDetected = true

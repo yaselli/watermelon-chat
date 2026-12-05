@@ -22,7 +22,16 @@ data class ASRState(
     val amplitudes: List<Float> = emptyList(),
     val audioFilePath: String? = null,
     val durationMs: Long = 0L,
+    val timing: ASRTiming? = null,
 ) {
     val isRecording: Boolean
         get() = status == ASRStatus.Connecting || status == ASRStatus.Listening || status == ASRStatus.Stopping
 }
+
+/** Monotonic milliseconds; null means the provider did not measure this checkpoint. */
+data class ASRTiming(
+    val lastVoiceAt: Long? = null,
+    val stoppedAt: Long,
+    val requestAt: Long? = null,
+    val completedAt: Long? = null,
+)

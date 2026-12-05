@@ -12,6 +12,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.SystemClock
+import me.rerere.common.android.Logging
+import me.rerere.tts.model.PlaybackStatus
 import android.os.Binder
 import android.os.IBinder
 import android.util.Log
@@ -86,6 +89,7 @@ class VoiceCallService : Service(), KoinComponent {
     private var initializationJob: Job? = null
     private var rawInput: RawVoiceCallInput? = null
     private var rawAudioInput = false
+    private var callTiming: VoiceCallTiming? = null
     @Volatile private var ending = false
 
     private val _uiState = MutableStateFlow(VoiceCallUiState())
@@ -244,6 +248,17 @@ class VoiceCallService : Service(), KoinComponent {
                     }
                 }
 
+                launch {
+                    tts.playbackState.map { it.status }.distinctUntilChanged().collect { status ->
+                        if (status == PlaybackStatus.Playing) callTiming?.playbackStarted()
+                        if (status == PlaybackStatus.Error) callTiming?.finish("播放失败")
+                    }
+                }
+                launch {
+                    tts.isSpeaking.collect { speaking ->
+                        if (!speaking) callTiming?.playbackQueueIdle()
+                    }
+                }
                 startCall()
                 launch {
                     settingsStore.settingsFlowRaw.map { it.voiceCallListenWhileReplying }.distinctUntilChanged().collect {
@@ -338,6 +353,8 @@ class VoiceCallService : Service(), KoinComponent {
      * 按继续监听设置与静音状态恢复采集。
      */
     private fun startListening() {
+        callTiming?.finish("恢复聆听")
+        callTiming = null
         tts.stop()
         ttsSentLength = 0
         lastAssistantText = ""
@@ -391,6 +408,8 @@ class VoiceCallService : Service(), KoinComponent {
 
     /** Preserve the incoming PCM utterance while stopping only this call's previous reply. */
     private fun interruptRawReply() {
+        callTiming?.finish("用户打断")
+        callTiming = null
         if (_uiState.value.status !in listOf(VoiceCallStatus.Processing, VoiceCallStatus.Speaking)) return
         rawInput?.interruptPendingSend()
         speakingMonitorJob?.cancel()
@@ -404,6 +423,8 @@ class VoiceCallService : Service(), KoinComponent {
     }
 
     private fun failRawCall(message: String) {
+        callTiming?.finish("原声通话失败")
+        callTiming = null
         if (ending) return
         rawInput?.close()
         speakingMonitorJob?.cancel()
@@ -490,6 +511,13 @@ class VoiceCallService : Service(), KoinComponent {
     }
 
     private fun submitVoiceMessage(parts: List<UIMessagePart>): Boolean {
+        callTiming?.finish("被新一轮替代")
+        val traceId = Uuid.random().toString().take(8)
+        callTiming = VoiceCallTiming(
+            now = SystemClock::elapsedRealtime,
+            write = { Logging.log("VoiceCallTiming", "[$traceId]\n$it") },
+            asr = if (!rawAudioInput && ::asr.isInitialized) asr.state.value.timing else null,
+        )
         _uiState.update {
             it.copy(
                 status = VoiceCallStatus.Processing,
@@ -518,6 +546,7 @@ class VoiceCallService : Service(), KoinComponent {
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
+                    callTiming?.finish("生成失败")
                     if (rawAudioInput) failRawCall("生成失败: ${error.message}")
                     else _uiState.update { it.copy(status = VoiceCallStatus.Error,
                         errorMessage = "生成失败: ${error.message}") }
@@ -525,6 +554,7 @@ class VoiceCallService : Service(), KoinComponent {
             }
             return true
         } catch (e: Exception) {
+            callTiming?.finish("提交失败")
             Log.e(
                 TAG,
                 "发送消息失败, conversationId=$conversationId",
@@ -561,6 +591,8 @@ class VoiceCallService : Service(), KoinComponent {
 
                 val currentText = queuedReplyText(conv.currentMessages, voiceMessageId ?: return@collect)
 
+                if (currentText.isNotBlank()) callTiming?.mark("首段回复正文")
+
                 // 更新 UI 显示的 AI 回复
                 _uiState.update { it.copy(assistantText = currentText) }
 
@@ -571,6 +603,7 @@ class VoiceCallService : Service(), KoinComponent {
                     val sentences = extractCompleteSentences(newText)
                     for (sentence in sentences) {
                         if (sentence.isNotBlank()) {
+                            callTiming?.mark("首段送入TTS")
                             tts.enqueueText(sentence)
                             Log.d(TAG, "Streaming TTS: $sentence")
                         }
@@ -594,10 +627,13 @@ class VoiceCallService : Service(), KoinComponent {
 
     private suspend fun onGenerationDone() {
         // 朗读最后剩余的文本
+        callTiming?.mark("模型回复完成")
         val finalText = _uiState.value.assistantText
+        if (finalText.isNotBlank()) callTiming?.mark("首段回复正文")
         if (finalText.length > ttsSentLength) {
             val remaining = finalText.substring(ttsSentLength)
             if (remaining.isNotBlank()) {
+                callTiming?.mark("首段送入TTS")
                 tts.enqueueText(remaining)
                 ttsSentLength = finalText.length
             }
@@ -831,6 +867,8 @@ class VoiceCallService : Service(), KoinComponent {
      * 额外复位 _activeConversationId 和移除前台通知.
      */
     fun endCall() {
+        callTiming?.finish("通话结束")
+        callTiming = null
         ending = true
         initializationJob?.cancel()
         rawInput?.close()
