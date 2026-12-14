@@ -250,6 +250,7 @@ fun ChatMessage(
                 }
             }
             MessagePartsBlock(
+                reasoningMessageId = message.id,
                 assistant = assistant,
                 conversationId = conversationId,
                 role = message.role,
@@ -422,6 +423,7 @@ fun ChatMessage(
                 ) {
                     Text("思考和工具记录", style = MaterialTheme.typography.titleMedium)
                     MessagePartsBlock(
+                        reasoningMessageId = message.id,
                         assistant = assistant,
                         conversationId = conversationId,
                         role = message.role,
@@ -449,6 +451,7 @@ fun ChatMessage(
 @OptIn(FlowPreview::class)
 @Composable
 private fun MessagePartsBlock(
+    reasoningMessageId: kotlin.uuid.Uuid,
     assistant: Assistant?,
     conversationId: String,
     role: MessageRole,
@@ -530,6 +533,9 @@ private fun MessagePartsBlock(
                                 key(step.reasoning.createdAt) {
                                     ChatMessageReasoningStep(
                                         reasoning = step.reasoning,
+                                        conversationId = conversationId,
+                                        messageId = reasoningMessageId,
+                                        editable = !loading && role == MessageRole.ASSISTANT,
                                         model = model,
                                         assistant = assistant,
                                         collapsedAdaptiveWidth = isReasoningOnlyBlock,

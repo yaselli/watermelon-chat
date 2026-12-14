@@ -245,6 +245,27 @@ class ConversationRepository(
         } else null
     }
 
+    /** The display edit and optional manual correction must succeed together. */
+    internal suspend fun saveReasoningEdit(
+        conversationId: Uuid,
+        before: MessageNode,
+        after: MessageNode,
+        memoryScope: String?,
+        correction: String?,
+    ) = database.withTransaction {
+        val row = messageNodeDAO.getNodesByIds(listOf(before.id.toString())).singleOrNull()
+        check(row != null && row.conversationId == conversationId.toString() &&
+            row.selectIndex == before.selectIndex &&
+            JsonInstant.decodeFromString<List<UIMessage>>(row.messages) == before.messages
+        ) { "消息已变化，请重新打开" }
+        if (before != after) {
+            messageNodeDAO.update(row.copy(messages = JsonInstant.encodeToString(after.messages)))
+        }
+        if (correction != null) {
+            MemoryRepository(database.memoryDao()).addMemory(requireNotNull(memoryScope), correction.trim())
+        }
+    }
+
     suspend fun trimHistory(expected: Conversation, updated: Conversation): Boolean = database.withTransaction {
         val current = getConversationById(expected.id) ?: return@withTransaction false
         if (current.messageNodes != expected.messageNodes || current.contextCompaction != expected.contextCompaction ||

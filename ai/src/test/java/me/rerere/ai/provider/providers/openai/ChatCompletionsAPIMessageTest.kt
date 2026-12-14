@@ -37,6 +37,36 @@ class ChatCompletionsAPIMessageTest {
         api = ChatCompletionsAPI(OkHttpClient(), KeyRoulette.default())
     }
 
+    @Test
+    fun displayEditRoundTripsWithoutChangingRequestOrSignature() {
+        val original = UIMessagePart.Reasoning(
+            reasoning = "original",
+            metadata = kotlinx.serialization.json.JsonObject(mapOf("signature" to JsonPrimitive("signed"))),
+        )
+        val edited = original.withDisplayText("local edit")
+        val format = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val serializer = UIMessagePart.Reasoning.serializer()
+        val saved = format.encodeToString(serializer, edited)
+        val loaded = format.decodeFromString(serializer, saved)
+        assertEquals("local edit", loaded.displayText)
+        assertEquals(original, loaded.withDisplayText(null))
+        assertEquals(original, loaded.withDisplayText("original"))
+        assertTrue("displayOverride" !in format.encodeToString(serializer, original))
+
+        fun request(part: UIMessagePart.Reasoning) = invokeBuildMessages(listOf(
+            UIMessage.user("Question"),
+            UIMessage(role = MessageRole.ASSISTANT, parts = listOf(part, UIMessagePart.Text("Answer"))),
+            UIMessage.user("Follow up"),
+        ))
+        assertEquals(request(original), request(loaded))
+        assertEquals("original", request(loaded)[1].jsonObject["reasoning_content"]?.jsonPrimitive?.content)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun blankDisplayEditIsRejected() {
+        UIMessagePart.Reasoning("original").withDisplayText("   ")
+    }
+
     // Helper to invoke private buildMessages method via reflection
     private fun invokeBuildMessages(messages: List<UIMessage>): JsonArray {
         val method = ChatCompletionsAPI::class.java.getDeclaredMethod(
