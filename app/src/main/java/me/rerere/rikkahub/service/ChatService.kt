@@ -2166,6 +2166,50 @@ class ChatService(
 
     // ---- 消息操作 ----
 
+    suspend fun editReasoningDisplay(
+        conversationId: Uuid,
+        messageId: Uuid,
+        expected: UIMessagePart.Reasoning,
+        text: String?,
+        assistantId: Uuid?,
+        global: Boolean,
+        correction: String?,
+    ) {
+        val session = getOrCreateSession(conversationId)
+        check(session.beginHistoryMaintenance()) { "请等回复完成后再保存" }
+        try {
+            session.saveMutex.withLock {
+                check(!session.isGenerating && !isChatBlocked(conversationId)) { "当前暂时无法编辑" }
+                val current = session.state.value
+                val node = current.messageNodes.single { it.currentMessage.id == messageId }
+                val message = node.currentMessage
+                check(message.role == MessageRole.ASSISTANT && expected.finishedAt != null)
+                val index = message.parts.indices.single { message.parts[it] == expected }
+                val parts = message.parts.toMutableList()
+                parts[index] = expected.withDisplayText(text)
+                val updated = node.copy(messages = node.messages.toMutableList().apply {
+                    this[node.selectIndex] = message.copy(parts = parts)
+                })
+                val scope = if (correction == null) null else {
+                    val assistant = settingsStore.settingsFlow.value.getAssistantById(current.assistantId)
+                    check(assistant != null && assistant.id == assistantId && assistant.useGlobalMemory == global) {
+                        "记忆范围已改变，请重新打开"
+                    }
+                    if (global) MemoryRepository.GLOBAL_MEMORY_ID else assistant.id.toString()
+                }
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                    conversationRepo.saveReasoningEdit(conversationId, node, updated, scope, correction)
+                    session.state.update { latest ->
+                        latest.copy(messageNodes = latest.messageNodes.map { if (it == node) updated else it })
+                    }
+                }
+            }
+        } finally {
+            session.endHistoryMaintenance()
+            dispatchNextQueuedMessage(conversationId)
+        }
+    }
+
     suspend fun editMessage(
         conversationId: Uuid,
         messageId: Uuid,

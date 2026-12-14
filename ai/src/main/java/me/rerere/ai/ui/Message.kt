@@ -423,8 +423,19 @@ sealed class UIMessagePart {
         val reasoning: String,
         val createdAt: Instant = Clock.System.now(),
         val finishedAt: Instant? = Clock.System.now(),
-        override var metadata: JsonObject? = null
-    ) : UIMessagePart()
+        override var metadata: JsonObject? = null,
+        // Display only. Keep provider text and signed metadata untouched.
+        @OptIn(ExperimentalSerializationApi::class)
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
+        val displayOverride: String? = null,
+    ) : UIMessagePart() {
+        val displayText: String get() = displayOverride ?: reasoning
+
+        fun withDisplayText(text: String?): Reasoning {
+            require(text == null || text.isNotBlank())
+            return copy(displayOverride = text?.takeUnless { it == reasoning })
+        }
+    }
 
     @Deprecated("Deprecated")
     @Serializable

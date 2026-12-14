@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -131,6 +132,7 @@ private fun ReasoningContent(
     expandState: ReasoningCardState,
     scrollState: ScrollState,
     fadeHeight: Float,
+    edit: (() -> Unit)?,
 ) {
     val isPreview = expandState == ReasoningCardState.Preview
     if (isPreview) {
@@ -181,9 +183,9 @@ private fun ReasoningContent(
                 }
             }
     ) {
-        SelectionContainer {
+        val body: @Composable () -> Unit = {
             MarkdownBlock(
-                content = reasoning.reasoning.replaceRegexes(
+                content = reasoning.displayOverride ?: reasoning.reasoning.replaceRegexes(
                     assistant = assistant,
                     scope = AssistantAffectScope.ASSISTANT,
                     visual = true,
@@ -192,18 +194,36 @@ private fun ReasoningContent(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        if (edit == null) {
+            SelectionContainer { body() }
+        } else {
+            Column(Modifier.combinedClickable(
+                onClick = {}, onLongClickLabel = "编辑思考文本", onLongClick = edit,
+            )) { body() }
+            androidx.compose.material3.TextButton(onClick = edit) {
+                Text(if (reasoning.displayOverride == null) "编辑" else "已编辑 · 修改或恢复")
+            }
+        }
     }
 }
  
 @Composable
 fun ChainOfThoughtScope.ChatMessageReasoningStep(
     reasoning: UIMessagePart.Reasoning,
+    conversationId: String,
+    messageId: kotlin.uuid.Uuid,
+    editable: Boolean,
     model: Model?,
     assistant: Assistant?,
     fadeHeight: Float = 64f,
     collapsedAdaptiveWidth: Boolean = false,
 ) {
     val (state, loading) = rememberReasoningState(reasoning)
+    var editing by remember(messageId, reasoning.createdAt) { mutableStateOf(false) }
+    val canEdit = editable && !loading && conversationId.isNotBlank()
+    if (editing && canEdit) {
+        ReasoningEditDialog(conversationId, messageId, reasoning, assistant) { editing = false }
+    }
     val thinkingTitle = reasoning.reasoning.extractThinkingTitle()
     val showThinkingTitle = loading && thinkingTitle != null
  
@@ -252,6 +272,7 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
                 expandState = state.expandState,
                 scrollState = state.scrollState,
                 fadeHeight = fadeHeight,
+                edit = if (canEdit) ({ editing = true }) else null,
             )
         },
     )

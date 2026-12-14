@@ -273,7 +273,7 @@ private fun exportToMarkdown(
                     }
 
                     is UIMessagePart.Reasoning -> {
-                        part.reasoning.lines()
+                        part.displayText.lines()
                             .filter { it.isNotBlank() }
                             .map { "> $it" }
                             .forEach {
@@ -315,7 +315,7 @@ private fun exportToMarkdown(
                                     }
 
                                     is UIMessagePart.Reasoning -> {
-                                        outputPart.reasoning.lines()
+                                        outputPart.displayText.lines()
                                             .filter { it.isNotBlank() }
                                             .forEach {
                                                 append("> $it")
@@ -711,7 +711,7 @@ private fun ChainOfThoughtScope.ExportedReasoningStep(
         contentVisible = expanded,
         content = {
             MarkdownBlock(
-                content = reasoning.reasoning,
+                content = reasoning.displayText,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.fillMaxWidth(),
             )
